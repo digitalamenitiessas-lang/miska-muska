@@ -1074,8 +1074,16 @@ export function primeraHora(texto: string | null | undefined): number | null {
   pusimos esa etiqueta encima. La ficha decía lo contrario en prosa y perdió,
   como pierde siempre la prosa contra una regla de código.
 */
+/*
+  'Navidad y Año Nuevo' entró el 10/12/2026: box, budines rellenos y pan
+  dulces. El local lo definió así: "si está disponible pueden comprarlo para el
+  momento y si no pueden encargarlo para la fecha que quieran". Sin esto, lo
+  apagado de esa sección salía como [no se encarga] y el bot contestaba "los pan
+  dulces por ahora no están disponibles", o pasaba los budines de siempre a
+  quien preguntaba por el relleno navideño.
+*/
 const SE_ENCARGA_CON_ANTICIPACION = new Set(
-  ['tortas', 'desayunos'].map(claveDeCategoria),
+  ['tortas', 'desayunos', 'Navidad y Año Nuevo'].map(claveDeCategoria),
 );
 
 /** true si ese producto se puede encargar para otro día. */
@@ -1204,7 +1212,7 @@ export function datosFaltantes(
     return p ? seEncargaConAnticipacion(p.category) : false;
   });
   if (!draft.deliveryDate && paraOtroDia) {
-    faltan.push('para qué día lo querés (una torta o un desayuno se produce para una fecha)');
+    faltan.push('para qué día lo querés (una torta, un desayuno o algo navideño se produce para una fecha)');
   }
 
   const envioNuestro = draft.deliveryMode === 'cadete-miska';
