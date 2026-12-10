@@ -1258,6 +1258,41 @@ export function datosFaltantes(
  * Valida un pedido antes de guardarlo. Devuelve la lista de problemas; vacío
  * significa que se puede crear.
  */
+/*
+  QUÉ OFRECER EN LUGAR DE LO QUE SE ACABÓ, con la lista hecha por el código.
+
+  El 10/12/2026 Flor encargó una cookie kinder a las 17:24; el local la apagó a
+  las 17:30 y la clienta transfirió a las 18:12. El bot avisó bien que no
+  quedaba, pero ofreció en su lugar la cookie nutella y oreo, apagada desde el
+  8/12. El mensaje decía "ofrecele algo parecido de lo que sí tenemos" sin decir
+  qué hay, y el modelo eligió del catálogo completo, donde lo apagado también
+  figura. Una instrucción pegada al momento de decidir le gana a la lista de
+  DISPONIBLE HOY que está miles de palabras más arriba: por eso va acá.
+
+  Misma categoría, solo lo encendido. Si de esa categoría no queda nada, se dice
+  eso, para que no salga a buscar un reemplazo apagado en otra.
+*/
+export function reemplazosDeHoy(
+  agotados: Product[],
+  productsById: Map<string, Product>,
+): string {
+  const todos = [...productsById.values()];
+  const categorias = new Map<string, string>();
+  for (const p of agotados) categorias.set(claveDeCategoria(p.category), p.category);
+  const partes = [...categorias.entries()].map(([clave, categoria]) => {
+    const hay = todos
+      .filter((x) => x.availableToday && claveDeCategoria(x.category) === clave)
+      .map((x) => `${x.name} ($${x.price.toLocaleString('es-AR')})`);
+    return hay.length
+      ? `De ${categoria} hoy SÍ hay: ${hay.join(', ')}.`
+      : `De ${categoria} hoy no queda nada encendido.`;
+  });
+  return (
+    ` ${partes.join(' ')} Ofrecé SOLO de esta lista: todo lo que no está acá está apagado ` +
+    'y no se ofrece, aunque figure en el catálogo.'
+  );
+}
+
 export function validateOrder(
   draft: OrderDraft,
   productsById: Map<string, Product>,
@@ -1399,12 +1434,14 @@ export function validateOrder(
   if (unavailable.length) {
     problems.push({
       code: 'no_disponible',
-      message: paraHoy
-        ? `Hoy no hay ${unavailable.map((p) => p.name).join(', ')}. ` +
-          'Hay que avisarle y ofrecerle algo parecido de lo que sí tenemos.'
-        : `${unavailable.map((p) => p.name).join(', ')} no se produce para una fecha: el ` +
-          'stock lo maneja el local durante el día y nadie sabe cuándo vuelve a haber. No lo ' +
-          'tomes para otro día; ofrecele algo de lo que sí hay hoy.',
+      message:
+        (paraHoy
+          ? `Hoy no hay ${unavailable.map((p) => p.name).join(', ')}. ` +
+            'Hay que avisarle y ofrecerle algo parecido de lo que sí tenemos.'
+          : `${unavailable.map((p) => p.name).join(', ')} no se produce para una fecha: el ` +
+            'stock lo maneja el local durante el día y nadie sabe cuándo vuelve a haber. No lo ' +
+            'tomes para otro día; ofrecele algo de lo que sí hay hoy.') +
+        reemplazosDeHoy(unavailable, productsById),
     });
   }
 
