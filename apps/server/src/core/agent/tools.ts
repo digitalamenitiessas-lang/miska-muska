@@ -103,8 +103,14 @@ export interface ToolContext {
   };
 }
 
-/** Cuántas fotos como mucho por turno: más que esto es spam, no atención. */
-const MAX_FOTOS_POR_TURNO = 2;
+/**
+ * Cuántas fotos como mucho por turno: más que esto es spam, no atención.
+ *
+ * Eran 2. El 14/12/2026 el local pidió que a "qué tenés para Navidad" el bot
+ * conteste con sus tres flyers (los dos box y el de pan dulces y budines):
+ * "te dan más ganas de comprar" que una lista larga. Tres sigue siendo poco.
+ */
+const MAX_FOTOS_POR_TURNO = 3;
 
 /*
   Meta solo descarga imágenes por HTTPS público, y falla en silencio con
@@ -381,7 +387,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
       'presencial de esta semana. LLAMALA IGUAL AUNQUE tiene_foto SEA false: si no hay foto ' +
       'cargada, esta herramienta avisa al local para que una persona se la mande, que es lo ' +
       'que el cliente pidió. Describirla con palabras NO reemplaza una foto. Lo único que ' +
-      'nunca se hace es inventar un link. Mandá una foto por vez, y no más de dos por turno.',
+      'nunca se hace es inventar un link. Mandá una foto por vez, y no más de tres por turno.',
     {
       producto_id: {
         type: 'string',
