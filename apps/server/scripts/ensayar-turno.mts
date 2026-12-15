@@ -1,0 +1,84 @@
+/**
+ * Ensaya un turno del bot contra el conocimiento y el catálogo de producción,
+ * SIN escribir nada y SIN mandarle nada a nadie.
+ *
+ * Arma el prompt igual que el pipeline (`runTurn` con el mismo contexto del
+ * día), pero los repositorios van envueltos: cualquier método que escriba
+ * (create, upsert, update, set…) tira error en vez de tocar la base, así que
+ * si el modelo intenta cargar un pedido, el ensayo lo muestra y no pasa nada.
+ *
+ *   npx tsx --env-file=../../.env.produccion scripts/ensayar-turno.mts casos.json
+ *
+ * casos.json: [{ "nombre": "...", "charla": [["in", "hola"], ["out", "..."], ["in", "..."]] }]
+ */
+import { readFileSync } from 'node:fs';
+import { openDb, closeDb } from '../src/core/store/db.js';
+import { createRepositories } from '../src/core/store/repositories.js';
+import { runTurn } from '../src/core/agent/brain.js';
+import { isOutsideBusinessHours } from '../src/core/policies/rules.js';
+import type { StoredMessage, Conversation, Contact } from '../src/core/types/domain.js';
+
+openDb({ connectionString: process.env.DATABASE_URL!, password: process.env.DATABASE_PASSWORD, max: 2 });
+
+const ESCRIBE = /^(create|insert|upsert|set|update|delete|save|add|append|mark|log|record|remove|clear|touch|cancel|abrir|cerrar|guardar|anotar|registrar|marcar)/i;
+const reales = createRepositories();
+const repos = new Proxy(reales, {
+  get(target, k) {
+    const repo = (target as any)[k];
+    if (!repo || typeof repo !== 'object') return repo;
+    return new Proxy(repo, {
+      get(r, m) {
+        const f = (r as any)[m];
+        if (typeof f !== 'function') return f;
+        if (typeof m === 'string' && ESCRIBE.test(m))
+          return async () => { throw new Error(`[ensayo] bloqueado: ${String(k)}.${m} escribiría en la base`); };
+        return f.bind(r);
+      },
+    });
+  },
+}) as typeof reales;
+
+const ahora = new Date().toISOString();
+const msg = (direction: 'in' | 'out', text: string, i: number): StoredMessage => ({
+  id: `m_ensayo_${i}`, conversationId: 'conv_ensayo', channel: 'whatsapp', channelMessageId: null,
+  direction, author: direction === 'in' ? 'human' : 'bot', contentKind: 'text', text,
+  payload: { kind: 'text', text }, intent: null, handler: null, latencyMs: null,
+  inputTokens: null, outputTokens: null, cacheReadTokens: null, costUsd: null,
+  createdAt: new Date(Date.now() - (100 - i) * 60_000).toISOString(),
+} as unknown as StoredMessage);
+
+const conversation = {
+  id: 'conv_ensayo', channel: 'whatsapp', externalId: '5493810000000', contactId: 'c_ensayo', mode: 'bot',
+  lastIntent: null, lastInboundAt: ahora, lastOutboundAt: null, lastMessagePreview: null, unreadCount: 0,
+  needsAttention: false, attentionReason: null, attentionClearedAt: null, attentionClearedReason: null,
+  pinned: false, pendingReview: null, createdAt: ahora, updatedAt: ahora,
+} as unknown as Conversation;
+const contact = {
+  id: 'c_ensayo', channel: 'whatsapp', externalId: '5493810000000', displayName: 'Cliente de prueba',
+  username: null, phone: '5493810000000', fullName: null, dni: null, notes: null, isReturning: false,
+  firstSeenAt: ahora, lastSeenAt: ahora,
+} as unknown as Contact;
+
+const CASOS: Array<{ nombre: string; charla: Array<['in' | 'out', string]> }> = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+
+const [settings, products, quickReplies, activeCampaigns, courses] = await Promise.all([
+  repos.settings.read(), repos.products.list(), repos.quickReplies.list(),
+  repos.campaigns.listActive(), repos.courses.list({ onlyActive: true }),
+]);
+const campaigns = await Promise.all(activeCampaigns.map(async (campaign) => ({ campaign, skus: await repos.campaigns.skus(campaign.id) })));
+
+for (const caso of CASOS) {
+  const history = caso.charla.map(([d, t], i) => msg(d, t, i));
+  const toolContext = { repos, conversation, contact, settings, effects: {} as any };
+  const turn = await runTurn({
+    settings, history, toolContext,
+    dailyContext: { settings, products, campaigns, quickReplies, contact, outsideHours: isOutsideBusinessHours(settings), openOrders: [], pendingReview: null, courses },
+  });
+  console.log(`\n===== ${caso.nombre}  (US$${turn.costUsd.toFixed(3)})`);
+  console.log('  último del cliente:', caso.charla.at(-1)![1]);
+  for (const t of turn.toolCalls) console.log('  🔧', JSON.stringify(t).slice(0, 220));
+  for (const f of toolContext.effects.photos ?? []) console.log('  📷', f.alt ?? f.url);
+  for (const b of turn.bubbles) console.log('  💬', b.replace(/\n/g, '\n     '));
+  if (turn.error) console.log('  ⚠️', turn.error);
+}
+await closeDb();

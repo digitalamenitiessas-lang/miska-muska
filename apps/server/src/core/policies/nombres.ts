@@ -136,3 +136,29 @@ export function nombreUsable(nombre: string | null | undefined): string | null {
   if (RELLENOS.has(limpio.toLowerCase())) return null;
   return limpio;
 }
+
+/*
+  LO MISMO PASA CON EL TELÉFONO.
+
+  El 15/12/2026 una clienta contestó "Este número sería" a la lista de datos
+  del encargo, y el pedido #6726 quedó con teléfono "Tu número de celular": el
+  modelo copió el renglón de la lista en vez de dejar el campo vacío. No era el
+  único: 23 pedidos tenían "<UNKNOWN>". El local busca a la clienta por ese
+  número, y el número verdadero ya estaba en la ficha, porque escribe desde ahí.
+
+  Acá no hace falta una lista de rellenos: un teléfono tiene dígitos. Con menos
+  de siete no es un número que sirva para llamar, sea lo que sea que diga.
+*/
+const DIGITOS_MINIMOS_DE_UN_TELEFONO = 7;
+
+/**
+ * El teléfono si tiene pinta de número, o `null` si es un relleno o una frase.
+ *
+ * Como `nombreUsable`, devuelve `null` para que quien llama use el que ya tenía
+ * (el del contacto) en vez de pisarlo. Un número real vuelve tal cual.
+ */
+export function telefonoUsable(telefono: string | null | undefined): string | null {
+  const limpio = (telefono ?? '').trim();
+  if (!limpio) return null;
+  return limpio.replace(/\D/g, '').length >= DIGITOS_MINIMOS_DE_UN_TELEFONO ? limpio : null;
+}

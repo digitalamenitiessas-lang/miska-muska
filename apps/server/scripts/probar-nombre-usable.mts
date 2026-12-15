@@ -10,7 +10,7 @@
  *   npx tsx --env-file=../../.env.produccion scripts/probar-nombre-usable.mts
  */
 import { openDb, q, closeDb } from '../src/core/store/db.js';
-import { nombreUsable } from '../src/core/policies/nombres.js';
+import { nombreUsable, telefonoUsable } from '../src/core/policies/nombres.js';
 import { nombreDeWhatsApp } from '../src/core/policies/rules.js';
 
 let mal = 0;
@@ -122,6 +122,23 @@ console.log(
   `\n  Pendiente de limpiar: ${sucios[0].contactos} contactos y ${sucios[0].pedidos} pedidos ` +
     'que ya quedaron marcados.',
 );
+
+console.log('\n  Teléfonos (pedido #6726: "Tu número de celular")\n');
+
+chequear(telefonoUsable('Tu número de celular') === null, 'el caso real: el renglón de la lista copiado');
+chequear(telefonoUsable('<UNKNOWN>') === null, 'el relleno de siempre');
+chequear(telefonoUsable('este mismo') === null, 'una frase');
+chequear(telefonoUsable('') === null && telefonoUsable(null) === null, 'vacío y nulo');
+chequear(telefonoUsable('+5493815220534') === '+5493815220534', 'con código de país');
+chequear(telefonoUsable('3813508177') === '3813508177', 'sin código de país');
+chequear(telefonoUsable('381 552-0534') === '381 552-0534', 'con espacios y guion');
+
+const telefonos = await q<{ t: string }>(
+  `select distinct t from (select phone t from contacts union all select customer_phone from orders) x
+   where t is not null and length(regexp_replace(t, '\\D', '', 'g')) >= 7`,
+);
+const perdidos = telefonos.filter((r) => telefonoUsable(r.t) === null);
+chequear(perdidos.length === 0, `ningún teléfono real de la base se descarta (${telefonos.length} distintos)`);
 
 console.log(mal ? `\n  ${mal} fallaron.\n` : '\n  Pasa todo: atrapa los rellenos y no toca un nombre.\n');
 await closeDb();

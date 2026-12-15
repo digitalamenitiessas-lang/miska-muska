@@ -36,7 +36,7 @@ import {
   validateOrder,
   type OrderDraft,
 } from '../policies/rules.js';
-import { nombreUsable } from '../policies/nombres.js';
+import { nombreUsable, telefonoUsable } from '../policies/nombres.js';
 import { llegoComprobante } from '../policies/comprobantes.js';
 import { localMinutes, localToday } from '../store/db.js';
 import { renderQuickReply } from './persona.js';
@@ -279,7 +279,12 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
     {
       nombre_apellido: { type: 'string', description: 'Nombre y apellido del cliente.' },
       dni: { type: 'string', description: 'DNI, si lo dio.' },
-      telefono: { type: 'string', description: 'Teléfono de contacto.' },
+      telefono: {
+        type: 'string',
+        description:
+          'Teléfono de contacto, solo el número. Si es el mismo de este WhatsApp o no lo dio, ' +
+          'no lo mandes: se usa el del chat.',
+      },
       items: {
         type: 'array',
         description: 'Productos del pedido.',
@@ -1026,7 +1031,8 @@ export async function executeTool(
           customerName: nombreDelPedido,
           customerDni: typeof input.dni === 'string' ? input.dni : null,
           customerPhone:
-            (typeof input.telefono === 'string' ? input.telefono : null) ?? ctx.contact.phone,
+            telefonoUsable(typeof input.telefono === 'string' ? input.telefono : null) ??
+            ctx.contact.phone,
           address: direccionDeclarada ?? abierto?.address ?? null,
           recipientName: recibeDeclarado ?? abierto?.recipientName ?? null,
         };
@@ -1783,7 +1789,10 @@ export async function executeTool(
           typeof input.nombre_completo === 'string' ? input.nombre_completo : null,
         );
         if (nombreDeLaNota) patch.fullName = nombreDeLaNota;
-        if (typeof input.telefono === 'string') patch.phone = input.telefono;
+        const telefonoDeLaNota = telefonoUsable(
+          typeof input.telefono === 'string' ? input.telefono : null,
+        );
+        if (telefonoDeLaNota) patch.phone = telefonoDeLaNota;
         if (Object.keys(patch).length) await repos.contacts.update(ctx.contact.id, patch);
         return { ok: true, data: { guardado: true } };
       }
