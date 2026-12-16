@@ -46,6 +46,7 @@ import { localToday } from '../store/db.js';
 import { agotadosConPrecio, preciosQueNoCoinciden } from '../policies/precios.js';
 import { diceQueQuedoReservado, llegoComprobante } from '../policies/comprobantes.js';
 import { yaLoDijo } from '../policies/repeticion.js';
+import { fotosDeBoxQueFaltan } from '../policies/fotos-de-box.js';
 import { avisaQueLlego, AVISO_DE_LLEGADA, RESPUESTA_A_LA_LLEGADA } from '../policies/llegadas.js';
 import { yaDijeronQueEstaListo } from '../policies/listo.js';
 import {
@@ -2145,6 +2146,25 @@ export class Pipeline {
         contents.push({ kind: 'text', text: tip });
       }
       log('info', `Tip de cookies agregado (${conversationId}).`);
+    }
+
+    /*
+      La foto del box navideño que el modelo no pidió. Ver `fotosDeBoxQueFaltan`:
+      la regla está en el prompt y se cumplía una de cada tres veces.
+    */
+    const fotosDeBox = fotosDeBoxQueFaltan({
+      textos: contents.flatMap((c) => (c.kind === 'text' ? [c.text] : [])),
+      fotosDelTurno: toolContext.effects.photos?.length ?? 0,
+      products,
+      history,
+      hayPedido: abiertos.length > 0 || !!toolContext.effects.createdOrder,
+    });
+    if (fotosDeBox.length) {
+      toolContext.effects.photos = fotosDeBox.map((p) => ({ url: p.imageUrl!, alt: p.name }));
+      log(
+        'info',
+        `Foto de box agregada (${conversationId}): ${fotosDeBox.map((p) => p.name).join(', ')}`,
+      );
     }
 
     /*
