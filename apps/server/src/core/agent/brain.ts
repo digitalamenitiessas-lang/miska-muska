@@ -29,6 +29,7 @@ import { config } from '../../config.js';
 import { log } from '../events/bus.js';
 import { normalizeBubbles, suenaAEspana } from '../policies/writing.js';
 import { corregirTotal } from '../policies/totales.js';
+import { corregirPreciosMal, preciosMalEnLista } from '../policies/precios.js';
 import { necesitaLasOcasionales } from '../policies/rules.js';
 import type { BotSettings, Product, QuickReply, StoredMessage } from '../types/domain.js';
 import {
@@ -342,6 +343,9 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
     ...conversation,
   ];
 
+  /** El mensaje con un precio mal se rehace una sola vez; ver más abajo. */
+  let precioRehecho = false;
+
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     let completion: Completion;
     try {
@@ -440,6 +444,44 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       */
       const espana = suenaAEspana(turn.bubbles.join(' '));
       if (espana.length) log('warn', `SE LE ESCAPÓ EL ACENTO: ${espana.join(', ')}`);
+
+      /*
+        UN PRECIO MAL NO SALE. Ver `preciosMalEnLista` en policies/precios.ts:
+        el 16/12 el bot le pasó a una clienta el budín relleno de $20.000 a
+        $5.000, la clienta transfirió eso y el local tuvo que pedirle la
+        diferencia.
+
+        Primero se le devuelve el borrador al modelo para que lo rehaga entero:
+        así el total, la seña y lo que diga alrededor salen coherentes. Si aun
+        así vuelve mal, se cambia el número del renglón por el del catálogo y
+        `corregirTotal`, justo abajo, rehace la suma.
+      */
+      const preciosMal = preciosMalEnLista(turn.bubbles.join('\n'), dailyContext.products);
+      if (preciosMal.length && !precioRehecho && round < MAX_TOOL_ROUNDS - 1) {
+        precioRehecho = true;
+        const lista = preciosMal
+          .map((m) => `${m.producto}: escribiste $${m.dijo}, el catálogo dice $${m.catalogo}`)
+          .join('; ');
+        log('warn', `PRECIO MAL, SE REHACE EL MENSAJE: ${lista}.`);
+        messages.push({ role: 'assistant', content: text });
+        messages.push({
+          role: 'user',
+          content:
+            `[nota del sistema] Ese mensaje NO se mandó: tiene precios equivocados (${lista}). ` +
+            'Escribilo de nuevo entero con el precio del catálogo y el total vuelto a sumar. ' +
+            'Para el cliente es tu primer mensaje: no pidas disculpas ni menciones esta corrección. ' +
+            'No vuelvas a llamar herramientas: lo que hiciste con ellas ya quedó hecho.',
+        });
+        continue;
+      }
+      if (preciosMal.length) {
+        log(
+          'warn',
+          `PRECIO MAL OTRA VEZ, SE CORRIGE EL NÚMERO: ` +
+            preciosMal.map((m) => `${m.producto} $${m.dijo} → $${m.catalogo}`).join('; '),
+        );
+        turn.bubbles = turn.bubbles.map((b) => corregirPreciosMal(b, preciosMal));
+      }
 
 
       /*

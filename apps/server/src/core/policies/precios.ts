@@ -116,3 +116,125 @@ export function agotadosConPrecio(text: string, products: Product[]): string[] {
 
   return nombres;
 }
+
+/*
+  ─────────────────────────────────────────────────────────────────────────────
+  LA GUARDA QUE SÍ CORRIGE (16 de diciembre).
+
+  El termómetro de arriba se encendió con un caso de verdad, y caro. A Damaris
+  el bot le había dicho bien "budín relleno navideño de $20.000", y dos
+  mensajes después armó el resumen así:
+
+    - Budín relleno de Nutella y Ferrero $5.000
+
+  Lo mezcló con las porciones de budín. El termómetro lo anotó en el log, el
+  mensaje salió igual, la clienta transfirió $20.500 en vez de $35.500 y el
+  local tuvo que pedirle la diferencia.
+
+  El miedo de arriba sigue en pie: medido sobre los avisos del 15 y 16 de
+  diciembre, casi todos eran falsos — "Pote + Cookie nutella $9.500" (un combo),
+  "Cookie nutella sin TACC $6.900" (otro producto), "2 Box Felices Fiestas,
+  $90.000 total". Por eso esto NO usa la ventana de 20 caracteres: mira solo el
+  renglón que es EXACTAMENTE un producto del catálogo y su precio, que es la
+  forma de las cartas y los resúmenes, o el producto seguido de "sale" /
+  "cuesta" / "está". Un combo, una cantidad, un total o una variante no tienen
+  esa forma y no se tocan.
+*/
+
+export interface PrecioMal extends PrecioDicho {
+  /** El número tal como lo escribió el bot, "$5.000". */
+  escrito: string;
+}
+
+const limpio = (s: string): string => normalizar(s).replace(/\s+/g, ' ').trim();
+
+/** Productos del catálogo por nombre normalizado. Si dos se llaman igual, van los dos. */
+function porNombre(products: Product[]): Map<string, Product[]> {
+  const mapa = new Map<string, Product[]>();
+  for (const p of products) {
+    const n = limpio(p.name);
+    if (n.length < 4) continue;
+    mapa.set(n, [...(mapa.get(n) ?? []), p]);
+  }
+  return mapa;
+}
+
+const escaparRegex = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Precios mal escritos con una forma que no deja dudas de qué producto son.
+ *
+ *   "- Budín relleno de Nutella y Ferrero $5.000"
+ *   "🍪 Cookie red velvet — $4.500"
+ *   "La cookie nutella sale $5.000"
+ */
+export function preciosMalEnLista(text: string, products: Product[]): PrecioMal[] {
+  /*
+    La carta del combo de helado es una lista de cookies con el precio del
+    COMBO: "🍪 Cookie nutella — $9.500" debajo de "pote de helado + cookie". Es
+    la forma exacta de una carta de cookies con otro número, y fue el 90% de los
+    avisos falsos medidos en 60 días. Con un combo o una promo en el mensaje no
+    se mira nada: dejar pasar uno malo es mejor que romper una carta buena.
+  */
+  if (/\b(pote|helado|combo|promo|2x1|3x2)\b/i.test(normalizar(text))) return [];
+  const catalogo = porNombre(products);
+  const nombres = [...catalogo.keys()].sort((a, b) => b.length - a.length);
+  const mal: PrecioMal[] = [];
+
+  const revisar = (nombre: string, escrito: string) => {
+    const candidatos = catalogo.get(nombre);
+    if (!candidatos) return;
+    const dijo = Number(escrito.replace(/[^0-9]/g, ''));
+    if (!Number.isFinite(dijo) || dijo <= 0) return;
+    if (candidatos.some((p) => p.price === dijo)) return;
+    const p = candidatos[0];
+    mal.push({ producto: p.name, dijo, catalogo: p.price, escrito: escrito.trim() });
+  };
+
+  for (const crudo of text.split('\n')) {
+    // 1) El renglón es nombre + precio y nada más (viñetas y emojis aparte).
+    const linea = crudo.replace(/^[^\p{L}\p{N}]+/u, '').replace(/\*/g, '').trim();
+    const m = linea.match(
+      /^(.*?)\s*[:\-–—]?\s*(\$\s?[0-9][0-9.,]*)[\s\p{Extended_Pictographic}️]*$/u,
+    );
+    if (m && catalogo.has(limpio(m[1]))) {
+      revisar(limpio(m[1]), m[2]);
+      continue;
+    }
+
+    // 2) "<producto> sale / cuesta / está $N" en medio de una oración.
+    const plano = limpio(crudo);
+    for (const nombre of nombres) {
+      const re = new RegExp(
+        `(^|[^a-z0-9+])${escaparRegex(nombre)}\\s+(?:sale|cuesta|esta|vale)\\s+(?:a\\s+)?(\\$\\s?[0-9][0-9.,]*)`,
+        'g',
+      );
+      for (const hit of plano.matchAll(re)) {
+        // Con una cantidad adelante ("2 cookie nutella") ya no es el precio de una.
+        const antes = plano.slice(0, (hit.index ?? 0) + hit[1].length).trimEnd();
+        if (/(\d|\bx)$/.test(antes)) continue;
+        revisar(nombre, hit[2]);
+      }
+    }
+  }
+
+  return mal;
+}
+
+/**
+ * Pone el precio del catálogo donde el bot escribió otro.
+ *
+ * Es el último recurso, para cuando ni rehaciendo el mensaje salió bien: cambia
+ * el número de ese renglón y nada más. El total lo arregla después
+ * `corregirTotal`, que vuelve a sumar los renglones.
+ */
+export function corregirPreciosMal(text: string, mal: PrecioMal[]): string {
+  const lineas = text.split('\n');
+  for (const error of mal) {
+    const nombre = limpio(error.producto);
+    const bien = `$${error.catalogo.toLocaleString('es-AR')}`;
+    const i = lineas.findIndex((l) => limpio(l).includes(nombre) && l.includes(error.escrito));
+    if (i >= 0) lineas[i] = lineas[i].replace(error.escrito, bien);
+  }
+  return lineas.join('\n');
+}

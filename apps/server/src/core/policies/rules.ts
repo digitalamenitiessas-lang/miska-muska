@@ -1207,9 +1207,21 @@ export function datosFaltantes(
     desayunos —`seEncargaConAnticipacion`, la misma regla que ordena el resto—.
     Para todo lo demás, si no vino fecha es hoy, y punto.
   */
+  /*
+    Lo navideño que está en el mostrador HOY —budines rellenos, pan dulce— se
+    lleva hoy como una cookie. El 16/12 una clienta pidió cookies y un budín
+    relleno para mandar a buscar con Uber, transfirió, y el pedido no se cargó
+    porque "falta para qué día": el budín es de la categoría navideña. Los box
+    navideños sí se arman para una fecha aunque estén prendidos, así que esos
+    siguen pidiéndola.
+  */
+  const navidenoDeMostrador = (p: Product): boolean =>
+    p.availableToday &&
+    claveDeCategoria(p.category) === claveDeCategoria('Navidad y Año Nuevo') &&
+    !/^box\b/i.test(p.name.trim());
   const paraOtroDia = draft.items.some((i) => {
     const p = i.productId ? productsById.get(i.productId) : undefined;
-    return p ? seEncargaConAnticipacion(p.category) : false;
+    return p ? seEncargaConAnticipacion(p.category) && !navidenoDeMostrador(p) : false;
   });
   if (!draft.deliveryDate && paraOtroDia) {
     faltan.push('para qué día lo querés (una torta, un desayuno o algo navideño se produce para una fecha)');
