@@ -57,6 +57,7 @@ import {
 } from '../policies/encargos.js';
 import { diceQueSigueEsperando, RESPUESTA_SIN_CONSULTA } from '../policies/consultas.js';
 import { motivoDeLaPromesa, prometeConsultar } from '../policies/promesas.js';
+import { afirmaQueQuedoAnotado, motivoDeAnotadoSinPedido } from '../policies/anotado-sin-pedido.js';
 import { juntarLosGlobitos } from '../policies/globitos.js';
 import { corregirElAlias, corregirElAliasAlReves } from '../policies/alias.js';
 import {
@@ -1950,6 +1951,32 @@ export class Pipeline {
         const marcada = await repos.conversations.get(conversationId);
         if (marcada) bus.emit({ type: 'conversation', conversation: marcada });
         log('info', `Prometió consultar (${conversationId}): marcada para que alguien conteste.`);
+        alertaDeGuarda = true;
+        break;
+      }
+    }
+
+    /*
+      "QUEDÓ ANOTADO" SIN PEDIDO: la charla se marca. Ver
+      `core/policies/anotado-sin-pedido.ts` (la tarjeta del 16/12 para un
+      pedido de Uber Eats que no estaba en ningún lado). Igual que la promesa:
+      no toca el mensaje ni saca al bot, y no pisa un cartel que ya esté
+      prendido por otra cosa.
+    */
+    if (!escalate && !guardaEscalo && !abiertos.length && !toolContext.effects.createdOrder) {
+      for (const contenido of contents) {
+        if (contenido.kind !== 'text') continue;
+        if (!afirmaQueQuedoAnotado(contenido.text)) continue;
+        const ahora = await repos.conversations.get(conversationId);
+        if (ahora?.needsAttention) break;
+        await repos.conversations.setAttention(
+          conversationId,
+          true,
+          motivoDeAnotadoSinPedido(contenido.text),
+        );
+        const marcada = await repos.conversations.get(conversationId);
+        if (marcada) bus.emit({ type: 'conversation', conversation: marcada });
+        log('warn', `ANOTADO SIN PEDIDO (${conversationId}): marcada para que alguien lo mire.`);
         alertaDeGuarda = true;
         break;
       }
