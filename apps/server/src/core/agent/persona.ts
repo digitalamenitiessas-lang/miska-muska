@@ -403,7 +403,10 @@ function catalogoCompleto(products: Product[]): string {
     'pedido de hoy.\n' +
     '- Los que dicen [no se encarga] son los que NO se producen para una fecha: con esos no ' +
     'ofrezcas consultarlos para otro día ni coordinar una entrega, porque el stock lo maneja ' +
-    'el local y nadie sabe cuándo vuelve a haber. Con las tortas y los desayunos sí.'
+    'el local y nadie sabe cuándo vuelve a haber. Con las tortas y los desayunos sí.\n' +
+    '- Estas listas, el catálogo y las búsquedas son TUYOS: el cliente no los ve. Nunca los ' +
+    'nombres ("figura en HOY NO HAY", "no aparece en la búsqueda", "según el catálogo"). Decí ' +
+    'lo que pasa con palabras de mostrador: "hoy no nos queda, pero se puede encargar".'
   );
 }
 

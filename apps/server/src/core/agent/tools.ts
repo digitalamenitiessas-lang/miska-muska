@@ -600,6 +600,35 @@ export async function executeTool(
         if (consulta) found = await repos.products.search(consulta, onlyAvailable);
         else found = await repos.products.list({ category: categoria, onlyAvailable });
         if (categoria && consulta) found = found.filter((p) => p.category === categoria);
+        /*
+          SI POR NOMBRE NO HAY NADA DISPONIBLE, SE DEVUELVE LO APAGADO.
+
+          Por defecto la búsqueda esconde lo que hoy no hay. Con un producto que
+          existe y está apagado, eso devolvía cero resultados, y el modelo se lo
+          contaba al cliente: "el Box Felices Fiestas no aparece con esa
+          búsqueda… figura en HOY NO HAY" (16/12), "no figura en la búsqueda,
+          déjame consultarlo para pasarte el precio" (15/12). El box existía, tenía
+          precio, y apagado quiere decir que se encarga.
+
+          Así el modelo lo ve con `disponible_hoy: false` y aplica la regla de lo
+          que hoy no hay, que es la que corresponde.
+        */
+        if (consulta && onlyAvailable && found.length === 0) {
+          let apagados = await repos.products.search(consulta, false);
+          if (categoria) apagados = apagados.filter((p) => p.category === categoria);
+          if (apagados.length) {
+            return {
+              ok: true,
+              data: {
+                productos: apagados.map(productView),
+                total: apagados.length,
+                aviso:
+                  'Existen pero HOY NO ESTÁN DISPONIBLES (disponible_hoy: false). Seguí la regla de ' +
+                  'cada producto para lo que hoy no hay. No le cuentes al cliente cómo los buscaste.',
+              },
+            };
+          }
+        }
         return { ok: true, data: { productos: found.map(productView), total: found.length } };
       }
 
