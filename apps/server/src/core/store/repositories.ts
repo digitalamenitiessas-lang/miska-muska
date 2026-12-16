@@ -120,6 +120,50 @@ function toMessage(r: Row): StoredMessage {
   };
 }
 
+const PALABRAS_VACIAS = new Set([
+  'de', 'del', 'la', 'el', 'los', 'las', 'y', 'con', 'x', 'un', 'una', 'unos', 'unas',
+  'para', 'en', 'por', 'al', 'a', 'o', 'e',
+]);
+
+/**
+ * Las palabras con que se busca un producto: minúsculas, sin tildes, sin las
+ * que no dicen nada ("de", "y") y sin plural ("budines" → "budin").
+ */
+export function palabrasDeBusqueda(consulta: string): string[] {
+  return consulta
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9ñ ]/g, ' ')
+    .split(/\s+/)
+    .filter((p) => p && !PALABRAS_VACIAS.has(p))
+    .map((p) => (p.length > 4 && p.endsWith('es') ? p.slice(0, -2) : p.length > 3 && p.endsWith('s') ? p.slice(0, -1) : p))
+    // "navideño" y "Navidad" (la categoría) son la misma búsqueda.
+    .map((p) => (p.startsWith('navid') ? 'navid' : p));
+}
+
+/**
+ * Productos cuyo nombre o categoría tiene TODAS las palabras de la consulta. Si ninguno las
+ * tiene todas, se descartan las palabras que no están en ningún nombre
+ * ("precio box felices fiestas": "precio" no es parte de nada) y se prueba de
+ * nuevo con las que quedan.
+ */
+export function buscarPorPalabras<T extends { name: string; category?: string }>(
+  productos: T[],
+  consulta: string,
+): T[] {
+  const palabras = palabrasDeBusqueda(consulta);
+  if (!palabras.length) return [];
+  // La categoría cuenta: "box navideño" tiene que traer el Felices Fiestas, que
+  // no dice "navideño" en el nombre pero está en Navidad y Año Nuevo.
+  const nombres = productos.map((p) => palabrasDeBusqueda(`${p.name} ${p.category ?? ''}`).join(' '));
+  const conTodas = (ps: string[]) => productos.filter((_, i) => ps.every((w) => nombres[i].includes(w)));
+  const todas = conTodas(palabras);
+  if (todas.length) return todas;
+  const utiles = palabras.filter((w) => nombres.some((n) => n.includes(w)));
+  return utiles.length && utiles.length < palabras.length ? conTodas(utiles) : [];
+}
+
 function toProduct(r: Row): Product {
   return {
     id: String(r.id),
@@ -846,14 +890,22 @@ export function createRepositories() {
       return rows.map((r) => String(r.category));
     },
 
+    /*
+      POR PALABRAS, SIN TILDES Y SIN PLURAL.
+
+      Era la frase entera con ILIKE: "budín nutella" no encontraba "Budín
+      relleno de Nutella y Ferrero" (16/12, la clienta preguntó así y el bot le
+      vendió una porción de $5.000 que no existe), y "budin" sin tilde no
+      encontraba nada. Ahora cada palabra tiene que estar en el nombre, en
+      cualquier orden, comparando sin tildes, y "budines" busca "budin".
+    */
     async search(query: string, onlyAvailable = true): Promise<Product[]> {
+      // El catálogo son unos cientos de filas: se filtra acá y no en SQL.
       const rows = await q(
-        `SELECT * FROM products
-         WHERE name ILIKE $1 ${onlyAvailable ? 'AND available_today' : ''}
-         ORDER BY sort_order, name LIMIT 25`,
-        [`%${query}%`],
+        `SELECT * FROM products ${onlyAvailable ? 'WHERE available_today' : ''}
+         ORDER BY sort_order, name`,
       );
-      return rows.map(toProduct);
+      return buscarPorPalabras(rows.map(toProduct), query).slice(0, 25);
     },
 
     async get(id: string): Promise<Product | null> {

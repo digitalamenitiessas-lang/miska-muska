@@ -10,6 +10,9 @@
  *   npx tsx --env-file=../../.env.produccion scripts/ensayar-turno.mts casos.json
  *
  * casos.json: [{ "nombre": "...", "charla": [["in", "hola"], ["out", "..."], ["in", "..."]] }]
+ *
+ * APAGAR=id1,id2 ensaya como si esos productos estuvieran apagados hoy (en las
+ * listas del día y en las búsquedas), sin tocar el catálogo real.
  */
 import { readFileSync } from 'node:fs';
 import { openDb, closeDb } from '../src/core/store/db.js';
@@ -22,6 +25,9 @@ openDb({ connectionString: process.env.DATABASE_URL!, password: process.env.DATA
 
 const ESCRIBE = /^(create|insert|upsert|set|update|delete|save|add|append|mark|log|record|remove|clear|touch|cancel|abrir|cerrar|guardar|anotar|registrar|marcar)/i;
 const reales = createRepositories();
+const APAGAR = new Set((process.env.APAGAR ?? '').split(',').map((x) => x.trim()).filter(Boolean));
+const apagar = <T extends { id: string; availableToday: boolean }>(p: T): T =>
+  APAGAR.has(p.id) ? { ...p, availableToday: false } : p;
 const repos = new Proxy(reales, {
   get(target, k) {
     const repo = (target as any)[k];
@@ -32,6 +38,13 @@ const repos = new Proxy(reales, {
         if (typeof f !== 'function') return f;
         if (typeof m === 'string' && ESCRIBE.test(m))
           return async () => { throw new Error(`[ensayo] bloqueado: ${String(k)}.${m} escribiría en la base`); };
+        if (k === 'products' && (m === 'search' || m === 'list') && APAGAR.size) {
+          return async (...args: any[]) => {
+            const lista = (await f.apply(r, m === 'search' ? [args[0], false] : [{ ...(args[0] ?? {}), onlyAvailable: false }])).map(apagar);
+            const soloDisponibles = m === 'search' ? args[1] !== false : args[0]?.onlyAvailable;
+            return soloDisponibles ? lista.filter((p: any) => p.availableToday) : lista;
+          };
+        }
         return f.bind(r);
       },
     });
