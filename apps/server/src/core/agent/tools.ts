@@ -1745,6 +1745,25 @@ export async function executeTool(
           log('info', `Desayuno para hoy en el pedido ${order.number}: lo confirma el local.`);
         }
 
+        /*
+          NUESTRO CADETE PARA HOY NO SE COBRA ANTES DE QUE EL LOCAL LO MIRE.
+
+          El 17/12 el bot tomó un Box Requete Feliz para Mendoza → Manantial
+          Sur, con nuestro cadete, para dentro de un rato, y la clienta
+          transfirió. Recién después el local buscó la dirección, consiguió
+          cadete y le dijo "el envío te sale 9000". Ella no sabía que el envío
+          se cobraba, se enojó con razón y hubo que devolverle todo. Lo que
+          marcó el local: "tomó el encargo prometiendo un envío sin consultar
+          disponibilidad y sin cotizarlo".
+
+          El pedido se carga igual (ver "EL PEDIDO SE CARGA IGUAL" arriba) y la
+          alerta [envio_hoy] del pipeline ya avisa al local; lo que cambia es
+          que no se pide la plata hasta que alguien confirme cadete y costo.
+        */
+        const envioNuestro = draft.deliveryMode === 'cadete-miska';
+        const envioNuestroHoy = envioNuestro && entrega === localToday();
+        const cobrarDespues = apuradoParaHoy || envioNuestroHoy;
+
         return {
           ok: true,
           data: {
@@ -1779,15 +1798,52 @@ export async function executeTool(
               pegada a la decisión pesa mucho más que la misma regla a cuatro
               mil tokens de distancia. Ya funcionó así con el alias de cursos.
             */
+            ...(envioNuestroHoy && !apuradoParaHoy
+              ? {
+                  pendiente_de_confirmacion: true,
+                  instruccion_envio_hoy:
+                    'ES UN ENVÍO CON NUESTRO CADETE PARA HOY Y NO SE LO CONFIRMES. Si hay ' +
+                    'cadete y cuánto sale el envío a esa zona lo sabe el local, no vos. Ya le ' +
+                    'avisé. Decile que chequeás que haya cadete para hoy y el costo del envío hasta ' +
+                    'la dirección de entrega (no la de quien escribe), y que apenas te confirman le ' +
+                    'pasás el total con el envío. No le ' +
+                    'pidas la transferencia todavía.',
+                }
+              : {}),
+            ...(envioNuestro
+              ? {
+                  costo_del_envio:
+                    'El envío con nuestro cadete SE COBRA APARTE y depende de la zona: el ' +
+                    'monto lo pasa el local, vos no lo sabés. Decíselo en este mensaje, antes ' +
+                    'de cualquier pago, para que nadie se entere del costo después de ' +
+                    'transferir. No digas que es gratis ni inventes un monto.',
+                }
+              : {}),
+            /*
+              El texto es largo a propósito y va acá y no solo en el prompt: es
+              el momento exacto en el que el modelo se equivoca, y una regla
+              pegada a la decisión pesa mucho más que la misma regla a cuatro
+              mil tokens de distancia. Ya funcionó así con el alias de cursos.
+            */
             recordatorio:
               'ESTE PEDIDO TODAVÍA NO ESTÁ TOMADO. Quedó en borrador y se toma cuando llegue ' +
               'el comprobante, no antes. Así que en tu próximo mensaje NO uses ninguna de ' +
               'estas: "quedó anotado", "te lo anoté", "quedó tomado", "te lo reservo", "te la ' +
               'reservamos", "quedó reservado", "te lo guardo". La persona lee eso, se queda ' +
               'tranquila y no transfiere, y el local prepara algo que nadie viene a buscar.\n' +
-              `El mensaje que va ahora es: el total ($${total.toLocaleString('es-AR')}), y que ` +
-              'para confirmarlo le pasás el alias ' +
-              `${settings.transferAlias} (${settings.transferHolder}), pidiéndole la captura.\n` +
+              /*
+                Antes esto mandaba pasar el alias SIEMPRE, también cuando la
+                instrucción de arriba decía "no le pidas la transferencia
+                todavía". Dos órdenes contrarias en la misma respuesta, y la de
+                abajo es la que el modelo lee último.
+              */
+              (cobrarDespues
+                ? 'Todavía NO le pases el alias ni el total para transferir: primero lo ' +
+                  'confirma el local (ver la instrucción de arriba). El alias va recién ' +
+                  'cuando te lo confirmen.\n'
+                : `El mensaje que va ahora es: el total ($${total.toLocaleString('es-AR')}), y que ` +
+                  'para confirmarlo le pasás el alias ' +
+                  `${settings.transferAlias} (${settings.transferHolder}), pidiéndole la captura.\n`) +
               'Recién CUANDO LLEGUE EL COMPROBANTE le decís que quedó anotado, con su nombre. ' +
               'Ese es el mensaje que la persona está esperando, y llega en su momento.',
           },

@@ -345,6 +345,8 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
 
   /** El mensaje con un precio mal se rehace una sola vez; ver más abajo. */
   let precioRehecho = false;
+  /** Lo mismo para el alias pasado sin un pedido cargado. */
+  let aliasRehecho = false;
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     let completion: Completion;
@@ -474,6 +476,57 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
         });
         continue;
       }
+      /*
+        EL ALIAS NO SALE SIN UN PEDIDO CARGADO.
+
+        El 17/12 una clienta de Mendoza encargó un Box Requete Feliz para su
+        hermana, con nuestro cadete, para dentro de un rato. El bot juntó los
+        datos y pasó el alias sin llamar nunca a `crear_pedido`, y por eso no
+        corrió ninguna de las guardas que viven ahí: la de "un desayuno para
+        hoy lo confirma el local antes de cobrar" y la del costo del envío. La
+        clienta transfirió, después le cobraron $9.000 de envío que nadie le
+        había dicho, y hubo que devolverle la plata.
+
+        Medido en 14 días: de 377 mensajes del bot con el alias, 197 salieron
+        sin ningún pedido cargado. Se le devuelve el borrador una vez para que
+        cargue el pedido; si `crear_pedido` dice que falta algo o que no se
+        cobra todavía, lo que sale es eso y no el alias.
+      */
+      const alias = settings.transferAlias?.trim().toLowerCase();
+      const sinPedido =
+        !dailyContext.openOrders.length && !toolContext.effects.createdOrder;
+      if (
+        alias &&
+        sinPedido &&
+        !aliasRehecho &&
+        round < MAX_TOOL_ROUNDS - 1 &&
+        turn.bubbles.join('\n').toLowerCase().includes(alias)
+      ) {
+        aliasRehecho = true;
+        const yaLoLlamo = turn.toolCalls.some((c) => c.name === 'crear_pedido');
+        log(
+          'warn',
+          `ALIAS SIN PEDIDO, SE REHACE (${toolContext.conversation.id})` +
+            `${yaLoLlamo ? ': crear_pedido no lo cargó' : ''}.`,
+        );
+        messages.push({ role: 'assistant', content: text });
+        messages.push({
+          role: 'user',
+          content: yaLoLlamo
+            ? '[nota del sistema] Ese mensaje NO se mandó: tiene el alias y el pedido no quedó ' +
+              'cargado. Hacé lo que te devolvió crear_pedido —pedir lo que falta, o decir que ' +
+              'lo chequeás— y NO pases el alias. Para el cliente es tu primer mensaje.'
+            : '[nota del sistema] Ese mensaje NO se mandó: pasaste el alias sin cargar el ' +
+              'pedido. Llamá ahora a crear_pedido con lo que ya te dio el cliente y seguí lo ' +
+              'que te devuelva: si falta un dato, pedilo; si te dice que no cobres todavía, ' +
+              'no pases el alias. Para el cliente es tu primer mensaje: no menciones esto.',
+        });
+        continue;
+      }
+      if (alias && sinPedido && aliasRehecho && turn.bubbles.join('\n').toLowerCase().includes(alias)) {
+        log('warn', `ALIAS SIN PEDIDO OTRA VEZ (${toolContext.conversation.id}): sale igual.`);
+      }
+
       if (preciosMal.length) {
         log(
           'warn',

@@ -36,8 +36,23 @@ const repos = new Proxy(reales, {
       get(r, m) {
         const f = (r as any)[m];
         if (typeof f !== 'function') return f;
-        if (typeof m === 'string' && ESCRIBE.test(m))
+        if (typeof m === 'string' && ESCRIBE.test(m)) {
+          /*
+            FINGIR=1: las escrituras no tocan la base pero tampoco fallan, y
+            `orders.create` devuelve un pedido de mentira. Sirve para ver qué
+            hace el bot con lo que le devuelve `crear_pedido` cuando lo carga.
+          */
+          if (process.env.FINGIR) {
+            return async (...args: any[]) => {
+              console.log(`  ✍️  [fingido] ${String(k)}.${m}`);
+              if (k === 'orders' && m === 'create') {
+                return { ...args[0], id: 'o_ensayo', number: 99999, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), paidAt: null, billedAt: null };
+              }
+              return null;
+            };
+          }
           return async () => { throw new Error(`[ensayo] bloqueado: ${String(k)}.${m} escribiría en la base`); };
+        }
         if (k === 'products' && (m === 'search' || m === 'list') && APAGAR.size) {
           return async (...args: any[]) => {
             const lista = (await f.apply(r, m === 'search' ? [args[0], false] : [{ ...(args[0] ?? {}), onlyAvailable: false }])).map(apagar);

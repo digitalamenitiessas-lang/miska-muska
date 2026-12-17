@@ -1988,8 +1988,9 @@ export class Pipeline {
         conversationId,
         true,
         `[envio_hoy] El bot tomó el pedido ${cargado.number} con nuestro cadete para HOY` +
-          `${cargado.deliveryTime ? ` (${cargado.deliveryTime})` : ''}. Confirmá que se puede y ` +
-          'decile la franja y el costo del envío.',
+          `${cargado.deliveryTime ? ` (${cargado.deliveryTime})` : ''}. Confirmá que hay cadete y ` +
+          'pasale el costo del envío a su zona, el total y el alias: el bot NO le pidió la ' +
+          'transferencia todavía.',
       );
       const marcado = await repos.conversations.get(conversationId);
       if (marcado) bus.emit({ type: 'conversation', conversation: marcado });
