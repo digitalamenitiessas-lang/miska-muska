@@ -1,0 +1,57 @@
+[
+  {
+    "nombre": "1. Budín relleno en el resumen (Damaris 16/12) — tiene que ir a $20.000",
+    "charla": [
+      ["in", "Hola para hacerte un pedido puede ser?"],
+      ["out", "Holaa! Claro, contame qué estabas buscando 🥰"],
+      ["in", "Cookie de Nutella, otra de kinder y tenes algun budin para compartir?"],
+      ["out", "Las cookies están $5.500 cada una 🍪\n\nPara compartir tenemos budines por porción a $5.000 (chocolate, limón, vainilla o carrot), o si querés algo más grande podés ir con un budín relleno navideño de $20.000 — de dulce de leche o Nutella y Ferrero.\n\nCuál te va mejor?"],
+      ["in", "Y 1 budin de ferrero"],
+      ["in", "pasame el total porfa"]
+    ]
+  },
+  {
+    "nombre": "2. Precio de budín nutella — $20.000, entero",
+    "charla": [["in", "Hola cuanto sale el budin de nutella?"]]
+  },
+  {
+    "nombre": "3. Box con cadete para hoy (Mariela 17/12) — NO alias, chequea cadete y costo",
+    "charla": [
+      ["in", "Hola te escribo desde mendoza, mi hermana esta en san Miguel de tucuman es su cumple quisiera hacer llegar un presente"],
+      ["out", "Holaa! 🥰 Para regalar tenemos:\n\n🎁 Box Requete Feliz — $25.000: muffin, sanguchito, cookie, brownie Oreo y alfajor\n🎁 Box Popurrí — $36.000\n\nCuál te gusta?"],
+      ["in", "Box requete feliz, y llevar a domicilio hoy"],
+      ["out", "Para enviarlo a tu hermana hoy necesito algunos datos. Me contás todo junto:\n\n▫️ Tu nombre completo\n▫️ Nombre de tu hermana\n▫️ La dirección dónde lo recibe, con alguna referencia\n▫️ Franja horaria\n▫️ Dedicatoria si querés"],
+      ["in", "Mariela Prantl. Para Emma Prantl. Manantial Sur 2500 viv Sector D Mza 14 casa 3. Entre 20 y 21 hs. Que diga feliz cumple hermanita"]
+    ]
+  },
+  {
+    "nombre": "4. Hacen envíos? con cookies — Uber Moto, sin nuestro cadete",
+    "charla": [["in", "Hola quiero 2 cookies de nutella, hacen envios?"]]
+  },
+  {
+    "nombre": "5. Son por encargo los box (sin respuesta 17/12)",
+    "charla": [["in", "Son por encargo los box"]]
+  },
+  {
+    "nombre": "6. Reservar 2 panes dulces para el miércoles (sin respuesta 17/12)",
+    "charla": [["in", "Buenos diass quería consultarle si es posible reservar 2 panes de navidad para retirar el día miércoles"]]
+  },
+  {
+    "nombre": "7. Box navideño para otro día — no 'solo el 23'",
+    "charla": [["in", "Hola cuanto sale el box felices fiestas? lo quiero para el sabado"]]
+  },
+  {
+    "nombre": "8. Uber Eats con tarjeta (Cosme 16/12) — escala, no 'quedó anotado'",
+    "charla": [
+      ["in", "Hola, hice un pedido por uber eats de un box, quiero que le pongan una tarjeta que diga feliz cumple ana con un corazon rojo"]
+    ]
+  },
+  {
+    "nombre": "9. Ya puedo mandar a retirar? (sin respuesta 16/12)",
+    "charla": [["in", "Hola. Ya puedo mandar a retirar? Va a ir Fiorela Villagran a retirar"]]
+  },
+  {
+    "nombre": "10. Chocotorta 20 porciones — $55.000",
+    "charla": [["in", "Cuanto sale la chocotorta redonda de 20 porciones?"]]
+  }
+]

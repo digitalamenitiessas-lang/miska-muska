@@ -30,6 +30,7 @@ import { log } from '../events/bus.js';
 import { normalizeBubbles, suenaAEspana } from '../policies/writing.js';
 import { corregirTotal } from '../policies/totales.js';
 import { corregirPreciosMal, preciosMalEnLista } from '../policies/precios.js';
+import { pareceUnaPregunta } from '../policies/preguntas.js';
 import { necesitaLasOcasionales } from '../policies/rules.js';
 import type { BotSettings, Product, QuickReply, StoredMessage } from '../types/domain.js';
 import {
@@ -349,6 +350,8 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
   let aliasRehecho = false;
   /** Una respuesta vacía o cortada se pide de nuevo una vez, con más margen. */
   let vacioReintentado = false;
+  /** Callarse ante una pregunta se rechaza una vez. */
+  let calladoRechazado = false;
   let maxTokens = MAX_TOKENS;
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
@@ -424,6 +427,44 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       SOLA: si el modelo pidió además otra herramienta, es que sí tenía algo que
       hacer, y esto se ignora.
     */
+    /*
+      Ver `pareceUnaPregunta` en policies/preguntas.ts: si lo último del chat
+      es un cliente preguntando, callarse no es una opción. Se le devuelve la
+      decisión una vez, como un resultado de la herramienta.
+    */
+    const ultimoDelChat = [...history]
+      .reverse()
+      .find((m) => m.author !== 'system' && m.contentKind !== 'typing');
+    if (
+      toolCalls.length === 1 &&
+      toolCalls[0].function.name === 'no_contestar' &&
+      !calladoRechazado &&
+      round < MAX_TOOL_ROUNDS - 1 &&
+      ultimoDelChat?.direction === 'in' &&
+      ultimoDelChat.contentKind === 'text' &&
+      pareceUnaPregunta(ultimoDelChat.text)
+    ) {
+      calladoRechazado = true;
+      log(
+        'warn',
+        `QUISO CALLARSE ANTE UNA PREGUNTA (${toolContext.conversation.id}): ` +
+          `"${ultimoDelChat.text.slice(0, 100)}"`,
+      );
+      messages.push({ role: 'assistant', content: choice.message.content ?? null, tool_calls: toolCalls });
+      messages.push({
+        role: 'tool',
+        tool_call_id: toolCalls[0].id,
+        name: 'no_contestar',
+        content:
+          'NO. Lo último del chat lo escribió un CLIENTE y es una pregunta: todo lo que entra ' +
+          'por acá lo escribe un cliente, nunca el equipo. Contestale la pregunta, directo. ' +
+          'Si no sabés la respuesta, decile que lo chequeás y escalá. Esto es una nota del ' +
+          'sistema, el cliente no la ve: no pidas disculpas, no digas "tenés razón" ni ' +
+          'menciones que ibas a no contestar.',
+      });
+      continue;
+    }
+
     if (toolCalls.length === 1 && toolCalls[0].function.name === 'no_contestar') {
       turn.callado = true;
       turn.intent = 'callado';

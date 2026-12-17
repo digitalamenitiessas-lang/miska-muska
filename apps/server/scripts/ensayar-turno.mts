@@ -89,10 +89,13 @@ const contact = {
 
 const CASOS: Array<{ nombre: string; charla: Array<['in' | 'out', string]> }> = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 
-const [settings, products, quickReplies, activeCampaigns, courses] = await Promise.all([
+const [settingsReales, products, quickReplies, activeCampaigns, courses] = await Promise.all([
   repos.settings.read(), repos.products.list(), repos.quickReplies.list(),
   repos.campaigns.listActive(), repos.courses.list({ onlyActive: true }),
 ]);
+// MODELO=anthropic/claude-sonnet-4.5 ensaya con otro modelo sin tocar los Ajustes.
+const settings = process.env.MODELO ? { ...settingsReales, model: process.env.MODELO } : settingsReales;
+if (process.env.MODELO) console.log(`  modelo: ${settings.model}`);
 const campaigns = await Promise.all(activeCampaigns.map(async (campaign) => ({ campaign, skus: await repos.campaigns.skus(campaign.id) })));
 
 for (const caso of CASOS) {
