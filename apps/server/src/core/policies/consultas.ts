@@ -57,7 +57,45 @@ const SIGUE_ESPERANDO = [
  */
 export function diceQueSigueEsperando(texto: string): boolean {
   const t = plano(texto);
+  /*
+    "Estoy esperando que me pases tu apellido" espera al CLIENTE, no a la
+    cocina, y está bien dicho. El 17/12 esta guarda lo cambió por "dejame que
+    lo confirme con el local", que no tenía nada que ver.
+  */
+  if (/\besperando (que me (pases|mandes|digas|confirmes|cuentes|envies|elijas)|tu |el comprobante|la captura)/.test(t)) {
+    return false;
+  }
   return SIGUE_ESPERANDO.some((re) => re.test(t));
+}
+
+/**
+ * ¿Es una nota del bot para sí mismo, hablando del cliente en tercera persona?
+ *
+ * El 17/12 salieron cinco, todas reales:
+ *   "Entendido, estoy esperando que el cliente me conteste 🫶🏼"
+ *   "Entendido 😊 Estoy esperando que el cliente me cuente qué le gustaría pedir…"
+ *   "Perfecto, estoy esperando que Normy me diga cuál de los box le interesa 🎄"
+ *   "Asesorá, estoy esperando que Aguirre pase la dirección completa…"
+ * La guarda de "sigue esperando" las cambiaba por "dejame que lo confirme con
+ * el local" y marcaba la charla, así que al cliente le llegaba una disculpa sin
+ * sentido. Se reconocen por hablar de "el cliente" o por esperar que alguien
+ * con nombre haga algo; al cliente de verdad se le habla de vos.
+ */
+export function esNotaParaSiMismo(texto: string): boolean {
+  const t = plano(texto);
+  /*
+    "el cliente" solo no alcanza: "un Uber Moto que el cliente pide desde su
+    app" es una explicación para el cliente, y está bien. Lo que delata la
+    nota es que ESPERA al cliente: "espero la respuesta del cliente".
+  */
+  if (
+    /\b(el|la|al|del) client[ea]s?\b/.test(t) &&
+    /\b(espero|esperando|esperamos|atento|aguardo|aguardando)\b/.test(t)
+  ) {
+    return true;
+  }
+  const m = t.match(/\besperando (?:a )?que ([a-z]+) (?:me |nos |le )?(diga|pase|conteste|cuente|mande|confirme|elija|responda|escriba)\b/);
+  return Boolean(m && !['me', 'te', 'nos', 'vos', 'usted', 'lo', 'la', 'le'].includes(m[1]));
 }
 
 /**

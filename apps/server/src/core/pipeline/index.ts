@@ -55,7 +55,11 @@ import {
   mandaElUberSinConfirmar,
   RESPUESTA_AL_ENCARGO,
 } from '../policies/encargos.js';
-import { diceQueSigueEsperando, RESPUESTA_SIN_CONSULTA } from '../policies/consultas.js';
+import {
+  diceQueSigueEsperando,
+  esNotaParaSiMismo,
+  RESPUESTA_SIN_CONSULTA,
+} from '../policies/consultas.js';
 import { motivoDeLaPromesa, prometeConsultar } from '../policies/promesas.js';
 import { afirmaQueQuedoAnotado, motivoDeAnotadoSinPedido } from '../policies/anotado-sin-pedido.js';
 import { juntarLosGlobitos } from '../policies/globitos.js';
@@ -1266,7 +1270,20 @@ export class Pipeline {
     */
     this.#answered.set(conversationId, ultimoEntrante.id);
 
-    const contents: OutboundContent[] = turn.bubbles.map((text) => ({ kind: 'text', text }));
+    /*
+      UNA NOTA DEL BOT PARA SÍ MISMO NO SE MANDA. Ver `esNotaParaSiMismo`: el
+      17/12 salieron armadas cinco como "Entendido, estoy esperando que el
+      cliente me conteste". Se tira esa burbuja y nada más; si era la única,
+      no sale nada, que es lo que el bot quería decir.
+    */
+    const contents: OutboundContent[] = turn.bubbles
+      .filter((text) => {
+        if (!esNotaParaSiMismo(text)) return true;
+        log('warn', `NOTA PARA SÍ MISMO, no se manda (${conversationId}): "${text.slice(0, 120)}"`);
+        return false;
+      })
+      .map((text) => ({ kind: 'text', text }));
+    if (!contents.length) return;
 
     /*
       LA DIRECCIÓN NO SALE ANTES DE LA PLATA.
