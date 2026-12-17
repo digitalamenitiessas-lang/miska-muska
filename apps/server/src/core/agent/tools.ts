@@ -2161,18 +2161,52 @@ export async function executeTool(
           };
         }
         const texto = typeof input.texto === 'string' ? input.texto.trim() : '';
+
+        /*
+          UNA FOTO PUEDE SER DE VARIOS PRODUCTOS.
+
+          El flyer navideño es la foto de ocho productos: los pan dulces y los
+          budines rellenos. El 17/12 alguien preguntó "tienen pan dulce?", el bot
+          mandó el flyer pidiéndolo por el Pan dulce Kinder 1/2 kg —que ese día
+          estaba apagado— y escribió "acá te muestro todos con sus precios". En el
+          panel la foto quedó rotulada "Pan dulce Kinder 1/2 kg", y el local no
+          entendía qué había mandado.
+
+          Así que si la foto la comparten varios productos, el rótulo lo dice, y
+          al modelo se le avisa cuáles de los que aparecen hoy no hay: en la foto
+          figuran igual, con precio, y si no lo dice nadie la clienta pide uno que
+          no está.
+        */
+        const comparten = cursoId
+          ? []
+          : (await repos.products.list()).filter((p) => p.imageUrl === producto.imageUrl);
+        const compartida = comparten.length > 1;
+        const apagadosEnLaFoto = comparten.filter((p) => !p.availableToday).map((p) => p.name);
+
         // El `alt` no lo ve el cliente: es para que en el próximo turno el
         // historial diga cuál foto fue esta y el modelo no tenga que adivinar.
         ctx.effects.photos.push({
           url: producto.imageUrl,
           caption: texto || undefined,
-          alt: producto.name,
+          alt: compartida
+            ? `Foto de ${comparten.length} productos: ${comparten.map((p) => p.name).join(', ')}`
+            : producto.name,
         });
 
         return {
           ok: true,
           data: {
-            enviada: producto.name,
+            enviada: compartida ? comparten.map((p) => p.name) : producto.name,
+            ...(apagadosEnLaFoto.length
+              ? {
+                  aviso:
+                    `En esta foto aparecen con precio productos que HOY NO ESTÁN DISPONIBLES: ` +
+                    `${apagadosEnLaFoto.join(', ')}. No digas "acá están todos" como si ` +
+                    'hubiera de todo: aclaralo en este mensaje, siguiendo la regla de cada ' +
+                    'producto para lo que hoy no hay (si se puede encargar para otro día, ' +
+                    'decilo así).',
+                }
+              : {}),
             instruccion:
               'La foto sale sola después de lo que escribas: no le pegues el link ni le digas ' +
               '"mirá la imagen de arriba". Seguí la charla normalmente.',
