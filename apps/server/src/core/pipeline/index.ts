@@ -1232,6 +1232,26 @@ export class Pipeline {
           ],
           { author: 'system', intent: 'error', handler: 'escalate' },
         );
+      } else {
+        /*
+          LA PRIMERA FALLA TAMBIÉN SE VE.
+
+          La racha espera que el cliente vuelva a escribir para darle una
+          segunda oportunidad al bot. Pero quien hizo UNA pregunta y no tuvo
+          respuesta no vuelve a escribir: se va. Del 16 al 17/12, cuatro de
+          siete fallas terminaron sin respuesta nunca ("Son por encargo los
+          box", "quería reservar 2 panes de navidad"). El bot ya reintentó
+          dentro del turno (ver brain.ts); si llega acá, que conteste una
+          persona. No cambia el modo: si el cliente escribe, el bot sigue.
+        */
+        await repos.conversations.setAttention(
+          conversationId,
+          true,
+          '[sin respuesta] El bot no pudo contestar el último mensaje y el cliente está ' +
+            `esperando. Contestale vos. (${turn.error ?? 'respuesta vacía'})`,
+        );
+        const marcada = await repos.conversations.get(conversationId);
+        if (marcada) bus.emit({ type: 'conversation', conversation: marcada });
       }
       return;
     }

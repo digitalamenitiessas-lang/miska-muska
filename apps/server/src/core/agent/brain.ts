@@ -347,14 +347,22 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
   let precioRehecho = false;
   /** Lo mismo para el alias pasado sin un pedido cargado. */
   let aliasRehecho = false;
+  /** Una respuesta vacía o cortada se pide de nuevo una vez, con más margen. */
+  let vacioReintentado = false;
+  let maxTokens = MAX_TOKENS;
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     let completion: Completion;
     try {
-      completion = await callOpenRouter({ model, messages, settings });
+      completion = await callOpenRouter({ model, messages, settings, maxTokens });
     } catch (err) {
       const message = (err as Error).message ?? String(err);
       log('error', 'Falló la llamada a OpenRouter', message);
+      // Un corte de red suelto se reintenta una vez, como la respuesta vacía.
+      if (!vacioReintentado && /fetch failed|abort|ECONN|ETIMEDOUT|socket/i.test(message)) {
+        vacioReintentado = true;
+        continue;
+      }
       turn.error = message;
       turn.latencyMs = Date.now() - started;
       return turn;
@@ -557,6 +565,29 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
         }
         return texto;
       });
+      /*
+        UNA RESPUESTA VACÍA NO PUEDE DEJAR AL CLIENTE SIN CONTESTAR.
+
+        Del 16 al 17/12 pasó siete veces: el modelo se gastó los tokens
+        pensando y la respuesta se cortó, o devolvió el texto vacío. El turno
+        terminaba en error "racha 1", que no avisa a nadie, y en cuatro de esas
+        charlas el cliente no tuvo respuesta nunca: "Son por encargo los box",
+        "quería reservar 2 panes de navidad para el miércoles", "Ya puedo
+        mandar a retirar?". La de Mariela esperó una hora y cuarenta.
+
+        Se pide otra vez, una sola, con el doble de margen. Si vuelve vacía,
+        el pipeline marca la charla para que conteste una persona.
+      */
+      if (!turn.bubbles.length && !vacioReintentado && round < MAX_TOOL_ROUNDS - 1) {
+        vacioReintentado = true;
+        maxTokens = MAX_TOKENS * 2;
+        log(
+          'warn',
+          `RESPUESTA ${choice.finish_reason === 'length' ? 'CORTADA' : 'VACÍA'}, SE PIDE DE NUEVO ` +
+            `(${toolContext.conversation.id}).`,
+        );
+        continue;
+      }
       if (!turn.bubbles.length) {
         turn.error =
           choice.finish_reason === 'length'
