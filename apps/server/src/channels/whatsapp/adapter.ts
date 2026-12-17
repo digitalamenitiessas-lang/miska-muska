@@ -331,9 +331,14 @@ export class WhatsAppAdapter implements ChannelAdapter {
         };
         break;
 
-      case 'image':
-        body = { type: 'image', image: { link: content.url, caption: content.caption } };
+      case 'image': {
+        const id = content.url ? await this.#idDeFoto(content.url) : null;
+        body = {
+          type: 'image',
+          image: id ? { id, caption: content.caption } : { link: content.url, caption: content.caption },
+        };
         break;
+      }
 
       case 'document':
         body = {
@@ -422,6 +427,59 @@ export class WhatsAppAdapter implements ChannelAdapter {
   }
 
   // --- transporte ---------------------------------------------------------
+
+  /*
+    LAS FOTOS SE SUBEN A WHATSAPP UNA VEZ Y SE MANDAN POR ID.
+
+    Con `link`, cada foto que manda el bot la tiene que bajar Meta de nuestro
+    servidor en ese momento, y si tarda, no llega: "Media upload error — Your
+    server hosting media content did not respond back in time" (131053). El
+    16 y 17/12 fallaron así 30 fotos de unas 350, casi todas las de los box
+    navideños, y el cliente se quedaba con el texto "te paso la foto" y sin
+    foto.
+
+    Subida una vez, Meta la guarda 30 días y la manda desde su lado. Se guarda
+    el id una semana en memoria; si el bot se reinicia, se vuelve a subir la
+    primera vez que se use. Si la subida falla, se manda con `link` como antes.
+  */
+  #fotos = new Map<string, { id: string; hasta: number }>();
+
+  async #idDeFoto(url: string): Promise<string | null> {
+    const guardada = this.#fotos.get(url);
+    if (guardada && guardada.hasta > Date.now()) return guardada.id;
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+      if (!res.ok) return null;
+      const tipo = (res.headers.get('content-type') ?? '').split(';')[0].trim();
+      // WhatsApp solo acepta JPEG y PNG como imagen.
+      if (tipo !== 'image/jpeg' && tipo !== 'image/png') return null;
+      const form = new FormData();
+      form.append('messaging_product', 'whatsapp');
+      form.append('type', tipo);
+      form.append(
+        'file',
+        new Blob([await res.arrayBuffer()], { type: tipo }),
+        tipo === 'image/png' ? 'foto.png' : 'foto.jpg',
+      );
+      const subida = await fetch(`${this.#base()}/${config.whatsapp.phoneNumberId}/media`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${config.whatsapp.accessToken}` },
+        body: form,
+        signal: AbortSignal.timeout(30_000),
+      });
+      const data = (await subida.json().catch(() => ({}))) as { id?: string };
+      if (!subida.ok || !data.id) {
+        log('warn', `No pude subir la foto a WhatsApp, va con link (${url})`, data);
+        return null;
+      }
+      this.#fotos.set(url, { id: data.id, hasta: Date.now() + 7 * 24 * 60 * 60 * 1000 });
+      log('info', `Foto subida a WhatsApp (${url.split('/').pop()}): ${data.id}`);
+      return data.id;
+    } catch (err) {
+      log('warn', `No pude subir la foto a WhatsApp, va con link (${url})`, String(err));
+      return null;
+    }
+  }
 
   #base(): string {
     return `https://graph.facebook.com/${config.whatsapp.graphVersion}`;
