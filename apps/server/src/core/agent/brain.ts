@@ -49,6 +49,17 @@ import {
   type DailyContextInput,
 } from './persona.js';
 import { executeTool, TOOL_DEFINITIONS, type ToolContext } from './tools.js';
+import {
+  calendario,
+  diceQueConsulta,
+  diceQueSeArmaYa,
+  fechaLegible,
+  fechasMal,
+  hablaDeAlergia,
+  preguntaElPrecio,
+  tienePrecio,
+} from '../policies/revisiones.js';
+import { localToday } from '../store/db.js';
 
 const MAX_TOOL_ROUNDS = 6;
 const MAX_TOKENS = 2048;
@@ -357,6 +368,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
   let precioRehecho = false;
   let horario23Rehecho = false;
   let pagoRehecho = false;
+  let revisionRehecha = false;
   /** Lo mismo para el alias pasado sin un pedido cargado. */
   let aliasRehecho = false;
   /** Una respuesta vacía o cortada se pide de nuevo una vez, con más margen. */
@@ -660,6 +672,86 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
         turn.bubbles = turn.bubbles.map((b) =>
           corregirDatosDePago(b, { correcta: cuentaBien, malos: pagoMal }),
         );
+      }
+      /*
+        REVISIONES DEL MENSAJE. Ver policies/revisiones.ts: salen de revisar las
+        395 charlas del 16 al 18/12. Todo lo que falla va en UNA nota y se
+        rehace una sola vez; si vuelve mal, sale y queda en el log.
+      */
+      const ultimoDelCliente =
+        [...history].reverse().find((m) => m.direction === 'in')?.text ?? '';
+      const hoy = localToday();
+      const pedidoDelTurno =
+        toolContext.effects.createdOrder ?? dailyContext.openOrders.find((o) => o.deliveryDate);
+      const textoFinal = turn.bubbles.join('\n');
+      const problemas: string[] = [];
+      if (
+        preguntaElPrecio(ultimoDelCliente) &&
+        !tienePrecio(textoFinal) &&
+        !toolContext.effects.photos?.length
+      ) {
+        problemas.push(
+          'el cliente preguntó el precio y no lo diste: decilo con el número del catálogo, ' +
+            'aunque hoy no esté disponible (se dice igual y se ofrece encargarlo). Si no está ' +
+            'claro de qué producto habla, preguntale cuál nombrando las opciones con su precio',
+        );
+      }
+      if (
+        diceQueSeArmaYa(textoFinal) &&
+        pedidoDelTurno?.deliveryDate &&
+        pedidoDelTurno.deliveryDate > hoy
+      ) {
+        problemas.push(
+          `el pedido es para el ${fechaLegible(pedidoDelTurno.deliveryDate)}, no para hoy: no ` +
+            'digas que ya lo armamos ni que demora unos minutos. Decí que quedó encargado ' +
+            'para ese día (con la hora o franja si la hay)',
+        );
+      }
+      const fechas = fechasMal(textoFinal, hoy);
+      if (fechas.length) {
+        problemas.push(
+          `hay fechas mal (${fechas.join('; ')}). Calendario: ${calendario(hoy)}`,
+        );
+      }
+      if (hablaDeAlergia(ultimoDelCliente)) {
+        if (!toolContext.effects.escalate) {
+          toolContext.effects.escalate = {
+            reason: 'alergia',
+            summary:
+              `Pregunta por una alergia: "${ultimoDelCliente.slice(0, 140)}". ` +
+              'Contestale vos qué productos son seguros: el bot no lo puede asegurar.',
+            soloAvisar: true,
+          };
+        }
+        if (!diceQueConsulta(textoFinal)) {
+          problemas.push(
+            'es una pregunta de ALERGIA: no afirmes que un producto no tiene algo ni que es ' +
+              'apto. Decile que lo consultás con el local para estar seguros y que en un rato ' +
+              'le confirman',
+          );
+        }
+      }
+      if (problemas.length && !revisionRehecha && round < MAX_TOOL_ROUNDS - 1) {
+        revisionRehecha = true;
+        log(
+          'warn',
+          `REVISIÓN, SE REHACE (${toolContext.conversation.id}): ${problemas
+            .map((p) => p.slice(0, 60))
+            .join(' | ')}`,
+        );
+        messages.push({ role: 'assistant', content: text });
+        messages.push({
+          role: 'user',
+          content:
+            '[nota del sistema] Ese mensaje NO se mandó. ' +
+            problemas.map((p, i) => `${i + 1}) ${p}.`).join(' ') +
+            ' Escribilo de nuevo entero. Para el cliente es tu primer mensaje: no pidas ' +
+            'disculpas ni menciones esta corrección. No vuelvas a llamar herramientas.',
+        });
+        continue;
+      }
+      if (problemas.length) {
+        log('warn', `REVISIÓN OTRA VEZ MAL, SALE IGUAL (${toolContext.conversation.id}).`);
       }
       /*
         EL ALIAS NO SALE SIN UN PEDIDO CARGADO.

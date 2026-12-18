@@ -1234,7 +1234,13 @@ export function datosFaltantes(
     if (itemsDeEnvioPropio(draft, productsById).length && !draft.recipientName) {
       faltan.push('nombre de quien lo recibe');
     }
-  } else if (draft.deliveryMode !== 'uber-cliente' && !draft.deliveryTime) {
+  } else if (
+    draft.deliveryMode !== 'uber-cliente' &&
+    !draft.deliveryTime &&
+    // La gift card es digital y se manda por el chat: no se retira (17/12, el bot
+    // le preguntaba a una clienta "a qué hora pasás a retirar la gift card?").
+    !draft.items.every((i) => /gift\s*card/i.test(i.description ?? ''))
+  ) {
     /*
       LA HORA DE RETIRO NO SE PIDE PARA UN UBER, Y ES LA DIFERENCIA ENTRE TOMAR
       UN PEDIDO Y NO TOMARLO.

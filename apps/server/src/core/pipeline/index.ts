@@ -17,6 +17,7 @@
  * `core/` no importa nada de `channels/`: el adapter llega por inyección.
  */
 
+import { fechaLegible } from '../policies/revisiones.js';
 import type { ChannelAdapter } from '../types/channel.js';
 import type { Repositories } from '../store/repositories.js';
 import { bus, log } from '../events/bus.js';
@@ -1440,9 +1441,14 @@ export class Pipeline {
             acá es la instrucción de mandarlo, porque esa la da el local cuando el
             pedido está listo de verdad.
           */
+          // Un pedido para otro día no se arma ahora: decirle "puede demorar unos
+          // minutos" hace que mande a alguien hoy (revisión del 16 al 18/12).
           contenido.text =
-            'Recibido 🙌🏼 Ya nos ponemos a armar tu pedido, puede demorar unos minutos. ' +
-            'Apenas esté listo te avisamos 🩷';
+            sinCobrar.deliveryDate && sinCobrar.deliveryDate > localToday()
+              ? `Recibido 🙌🏼 Tu pedido quedó para el ${fechaLegible(sinCobrar.deliveryDate)}. ` +
+                'Apenas confirmemos la transferencia te escribimos 🩷'
+              : 'Recibido 🙌🏼 Ya nos ponemos a armar tu pedido, puede demorar unos minutos. ' +
+                'Apenas esté listo te avisamos 🩷';
           alertaDeGuarda = true;
           guardaEscalo = true;
           motivoGuarda =

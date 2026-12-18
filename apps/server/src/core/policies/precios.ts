@@ -176,7 +176,16 @@ export function preciosMalEnLista(text: string, products: Product[]): PrecioMal[
     avisos falsos medidos en 60 días. Con un combo o una promo en el mensaje no
     se mira nada: dejar pasar uno malo es mejor que romper una carta buena.
   */
-  if (/\b(pote|helado|combo|promo|2x1|3x2)\b/i.test(normalizar(text))) return [];
+  // El 17/12 eso dejó pasar una carta de cookies con cinco precios mal
+  // ("Cookie pistacho — $4.500", y sale $5.500) solo porque arriba decía
+  // "pote". Ahora con un combo en el mensaje se acepta también el precio de
+  // la cookie MÁS el pote, que es lo que lleva una carta de combos; un número
+  // que no es ninguno de los dos sigue siendo un error.
+  if (/\b(promo|2x1|3x2)\b/i.test(normalizar(text))) return [];
+  const conCombo = /\b(pote|helado|combo)\b/i.test(normalizar(text));
+  const potes = conCombo
+    ? [...new Set(products.filter((p) => /\bpote\b/i.test(normalizar(p.name))).map((p) => p.price))]
+    : [];
   const catalogo = porNombre(products);
   const nombres = [...catalogo.keys()].sort((a, b) => b.length - a.length);
   const mal: PrecioMal[] = [];
@@ -186,7 +195,9 @@ export function preciosMalEnLista(text: string, products: Product[]): PrecioMal[
     if (!candidatos) return;
     const dijo = Number(escrito.replace(/[^0-9]/g, ''));
     if (!Number.isFinite(dijo) || dijo <= 0) return;
-    if (candidatos.some((p) => p.price === dijo)) return;
+    if (candidatos.some((p) => p.price === dijo || potes.some((pote) => p.price + pote === dijo))) {
+      return;
+    }
     const p = candidatos[0];
     mal.push({ producto: p.name, dijo, catalogo: p.price, escrito: escrito.trim() });
   };
@@ -215,6 +226,24 @@ export function preciosMalEnLista(text: string, products: Product[]): PrecioMal[
         if (/(\d|\bx)$/.test(antes)) continue;
         revisar(nombre, hit[2]);
       }
+    }
+  }
+
+  // 3) "cookie red velvet, cookie nutella y cookie kinder, todas a $5.500": el
+  //    precio vale para cada producto nombrado en la oración (17/12: dos de esas
+  //    salen $4.500).
+  for (const oracion of text.split(/\n|(?<=[.!?])\s+/)) {
+    const plano = limpio(oracion);
+    const precio = plano.match(
+      /\b(?:tod[oa]s|cada un[oa]|c\/u)\s+(?:a\s+|de\s+)?(\$\s?[0-9][0-9.,]*)|(\$\s?[0-9][0-9.,]*)\s+(?:cada un[oa]|c\/u)\b/,
+    );
+    if (!precio) continue;
+    let resto = plano;
+    for (const nombre of nombres) {
+      const re = new RegExp(`(^|[^a-z0-9])${escaparRegex(nombre)}(?![a-z0-9])`);
+      if (!re.test(resto)) continue;
+      resto = resto.replace(re, '$1 ');
+      revisar(nombre, precio[1] ?? precio[2]);
     }
   }
 

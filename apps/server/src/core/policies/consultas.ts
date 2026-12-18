@@ -94,6 +94,22 @@ export function esNotaParaSiMismo(texto: string): boolean {
   ) {
     return true;
   }
+  /*
+    Más formas, de la revisión del 16 al 18/12: "Entendido, espero la respuesta
+    de Analia con los datos", "Espero el próximo mensaje de Guadalupe",
+    "Estoy listo para continuar", "Querés que atienda un cliente? Pasame el
+    mensaje que mandó". Hablan de la clienta en tercera persona, o le hablan
+    al local.
+  */
+  const deAlguien = t.match(
+    /\b(?:espero|esperando|aguardo) (?:la |el |tu )?(?:respuesta|proximo mensaje|confirmacion|mensaje|datos) de ([a-z]+)/,
+  );
+  if (deAlguien && !['vos', 'usted', 'ustedes', 'tu', 'su'].includes(deAlguien[1])) return true;
+  if (/\bestoy list[oa] para (continuar|seguir)\b/.test(t)) return true;
+  if (/\b(queres|quieres) que (atienda|le responda|le conteste|responda)\b.*\bclient/.test(t)) {
+    return true;
+  }
+  if (/\bpasame el mensaje que (mando|te mando|escribio|mandaron)\b/.test(t)) return true;
   const m = t.match(/\besperando (?:a )?que ([a-z]+) (?:me |nos |le )?(diga|pase|conteste|cuente|mande|confirme|elija|responda|escriba)\b/);
   return Boolean(m && !['me', 'te', 'nos', 'vos', 'usted', 'lo', 'la', 'le'].includes(m[1]));
 }
