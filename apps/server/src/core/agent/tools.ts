@@ -36,6 +36,7 @@ import {
   validateOrder,
   type OrderDraft,
 } from '../policies/rules.js';
+import { FRANJA_23, esBoxDel23, esEl23, horaFueraDeFranja } from '../policies/retiro-navidad.js';
 import { nombreUsable, telefonoUsable } from '../policies/nombres.js';
 import { llegoComprobante } from '../policies/comprobantes.js';
 import { localMinutes, localToday } from '../store/db.js';
@@ -100,6 +101,8 @@ export interface ToolContext {
      */
     /** Salen ANTES del texto del turno: la foto es la respuesta, no la ilustración. */
     photos?: Array<{ url: string; caption?: string; alt?: string }>;
+    /** Lo que crear_pedido corrigió solo (la hora del 23/12) y el modelo tiene que decir. */
+    avisoHorario?: string;
   };
 }
 
@@ -1017,7 +1020,7 @@ export async function executeTool(
         const abierto = recientes.find(fusionable);
 
         const fechaDeclarada = typeof input.fecha_retiro === 'string' ? input.fecha_retiro : null;
-        const horaDeclarada = typeof input.hora_retiro === 'string' ? input.hora_retiro : null;
+        let horaDeclarada = typeof input.hora_retiro === 'string' ? input.hora_retiro : null;
         const direccionDeclarada = typeof input.direccion === 'string' ? input.direccion : null;
         const recibeDeclarado = typeof input.quien_recibe === 'string' ? input.quien_recibe : null;
 
@@ -1065,6 +1068,28 @@ export async function executeTool(
           address: direccionDeclarada ?? abierto?.address ?? null,
           recipientName: recibeDeclarado ?? abierto?.recipientName ?? null,
         };
+
+        /*
+          El 23/12 los box navideños se retiran de 14 a 21 y no hay otro horario.
+          Si la clienta pidió "a la mañana" o "a las 10", el pedido no se anota
+          así: se anota la franja y se le avisa al modelo, que si no se lo
+          confirma tal cual. Ver policies/retiro-navidad.ts.
+        */
+        if (
+          modalidad === 'retira-local' &&
+          esEl23(draft.deliveryDate) &&
+          horaFueraDeFranja(draft.deliveryTime) &&
+          items.some((i) => esBoxDel23(productsById.get(i.productId ?? '')))
+        ) {
+          log('warn', `HORARIO DEL 23 FUERA DE FRANJA: "${draft.deliveryTime}" → ${FRANJA_23}`);
+          ctx.effects.avisoHorario =
+            `El 23/12 los box navideños se retiran SOLO de 14 a 21 hs. La clienta pidió ` +
+            `"${draft.deliveryTime}", y eso no se puede: el pedido quedó anotado de 14 a 21. ` +
+            'Decíselo claro y con buena onda (que quien retire venga de 14 a 21 hs), y NO le ' +
+            'confirmes ninguna hora de la mañana.';
+          draft.deliveryTime = FRANJA_23;
+          horaDeclarada = FRANJA_23;
+        }
 
         // El nombre del perfil no completa el pedido, pero evita volver a pedirlo.
         const problems = validateOrder(

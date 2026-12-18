@@ -30,8 +30,10 @@ import { log } from '../events/bus.js';
 import { normalizeBubbles, suenaAEspana } from '../policies/writing.js';
 import { corregirTotal } from '../policies/totales.js';
 import { corregirPreciosMal, preciosMalEnLista } from '../policies/precios.js';
+import { corregirHorario23, esBoxDel23, mensajeConHorarioMal23 } from '../policies/retiro-navidad.js';
 import { pareceUnaPregunta } from '../policies/preguntas.js';
-import { necesitaLasOcasionales } from '../policies/rules.js';
+import { aliasDeCursos, necesitaLasOcasionales } from '../policies/rules.js';
+import { corregirDatosDePago, datosDePagoMal } from '../policies/pagos.js';
 import type { BotSettings, Product, QuickReply, StoredMessage } from '../types/domain.js';
 import {
   buildDailyContext,
@@ -346,6 +348,8 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
 
   /** El mensaje con un precio mal se rehace una sola vez; ver más abajo. */
   let precioRehecho = false;
+  let horario23Rehecho = false;
+  let pagoRehecho = false;
   /** Lo mismo para el alias pasado sin un pedido cargado. */
   let aliasRehecho = false;
   /** Una respuesta vacía o cortada se pide de nuevo una vez, con más margen. */
@@ -526,6 +530,107 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
         continue;
       }
       /*
+        EL 23/12 LOS BOX SE RETIRAN DE 14 A 21. Ver policies/retiro-navidad.ts.
+
+        El 18/12 a Ana Pereyra le confirmó "el miércoles 23 de diciembre a las
+        10:00 hs", copiando el "por la mañana" de la clienta. Solo cuando la
+        charla es de un box navideño: un pedido común para el 23 tiene el
+        horario de siempre.
+      */
+      const textoDelTurno = turn.bubbles.join('\n');
+      const pedidosDelTurno = [...dailyContext.openOrders, toolContext.effects.createdOrder];
+      const hablaDeBox23 =
+        /\bbox\b/i.test(textoDelTurno) ||
+        history.slice(-10).some((m) => /\bbox\b/i.test(m.text ?? '')) ||
+        pedidosDelTurno.some((o) =>
+          o?.items.some((i) =>
+            esBoxDel23(dailyContext.products.find((p) => p.id === i.productId)),
+          ),
+        );
+      const horario23Mal = hablaDeBox23 && mensajeConHorarioMal23(textoDelTurno);
+      if (horario23Mal && !horario23Rehecho && round < MAX_TOOL_ROUNDS - 1) {
+        horario23Rehecho = true;
+        log('warn', `HORARIO DEL 23 MAL EN EL MENSAJE, SE REHACE (${toolContext.conversation.id}).`);
+        messages.push({ role: 'assistant', content: text });
+        messages.push({
+          role: 'user',
+          content:
+            '[nota del sistema] Ese mensaje NO se mandó: el 23/12 los box navideños se retiran ' +
+            'SOLO de 14 a 21 hs, y le diste otro horario (la mañana o una hora fuera de esa ' +
+            'franja). Escribilo de nuevo diciendo que se retira de 14 a 21 hs, aunque el ' +
+            'cliente haya pedido otra hora: si pidió la mañana, aclarale con buena onda que ese ' +
+            'día es de 14 a 21. Para el cliente es tu primer mensaje: no pidas disculpas ni ' +
+            'menciones esta corrección.',
+        });
+        continue;
+      }
+      if (horario23Mal) {
+        log('warn', `HORARIO DEL 23 MAL OTRA VEZ, SE CORRIGE A 14 A 21 (${toolContext.conversation.id}).`);
+        turn.bubbles = turn.bubbles.map(corregirHorario23);
+      }
+      /*
+        LOS DATOS DE PAGO SALEN EXACTOS O NO SALEN.
+
+        En los ensayos del 18/12, a una clienta que encargaba un Box Felices
+        Fiestas el bot le pasó la cuenta de cursos (la de Marcela) en vez de
+        la de pedidos, y una vez hasta inventó un alias que no existe
+        ("miskacursos"). En 60 días de charlas reales no pasó, pero si pasa la
+        plata va a otra cuenta o a ninguna. Ver policies/pagos.ts.
+
+        Se rehace una vez con la cuenta que corresponde; si vuelve mal, se
+        cambia el alias y el titular por los correctos.
+      */
+      const cursos = aliasDeCursos(settings);
+      const hablaDeCursos =
+        turn.toolCalls.some((c) => /curso/.test(c.name)) ||
+        history
+          .slice(-20)
+          .some((m) =>
+            /\b(curso|cursos|clase|clases|taller|masterclass|inscrib|inscripci)/i.test(m.text ?? ''),
+          );
+      const cuentaBien = hablaDeCursos
+        ? cursos
+        : { alias: settings.transferAlias?.trim() ?? '', titular: settings.transferHolder };
+      const pagoMal = cuentaBien.alias
+        ? datosDePagoMal(turn.bubbles.join('\n'), {
+            correcta: cuentaBien,
+            // En una charla de cursos el alias de pedidos puede aparecer bien
+            // ("ese es para pedidos, para el curso es...").
+            permitidas: hablaDeCursos
+              ? [{ alias: settings.transferAlias, titular: settings.transferHolder }]
+              : [],
+            otras: hablaDeCursos
+              ? []
+              : [cursos].filter((c) => c.alias.toLowerCase() !== cuentaBien.alias.toLowerCase()),
+          })
+        : [];
+      if (pagoMal.length && !pagoRehecho && round < MAX_TOOL_ROUNDS - 1) {
+        pagoRehecho = true;
+        log(
+          'warn',
+          `DATOS DE PAGO MAL, SE REHACE (${toolContext.conversation.id}): ${pagoMal.join(', ')}.`,
+        );
+        messages.push({ role: 'assistant', content: text });
+        messages.push({
+          role: 'user',
+          content:
+            `[nota del sistema] Ese mensaje NO se mandó: los datos de pago están mal ` +
+            `(${pagoMal.join(', ')}). ${hablaDeCursos ? 'Para cursos' : 'Para pedidos'} el ` +
+            `alias es ${cuentaBien.alias} y el titular ${cuentaBien.titular}, copiados tal cual. ` +
+            (hablaDeCursos
+              ? ''
+              : 'Si todavía no cargaste el pedido, llamá a crear_pedido y seguí lo que te devuelva. ') +
+            'Para el cliente es tu primer mensaje: no menciones esta corrección.',
+        });
+        continue;
+      }
+      if (pagoMal.length) {
+        log('warn', `DATOS DE PAGO MAL OTRA VEZ, SE CORRIGEN (${toolContext.conversation.id}).`);
+        turn.bubbles = turn.bubbles.map((b) =>
+          corregirDatosDePago(b, { correcta: cuentaBien, malos: pagoMal }),
+        );
+      }
+      /*
         EL ALIAS NO SALE SIN UN PEDIDO CARGADO.
 
         El 17/12 una clienta de Mendoza encargó un Box Requete Feliz para su
@@ -660,6 +765,14 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
         continue;
       }
       const result = await executeTool(call.function.name, parsed.value, toolContext);
+      // Lo que crear_pedido corrigió solo (la hora del 23/12) va pegado a su
+      // resultado, así el modelo lo dice en vez de confirmar lo que pidió el cliente.
+      const conAvisoHorario = (contenido: string): string => {
+        const aviso = toolContext.effects.avisoHorario;
+        if (!aviso) return contenido;
+        toolContext.effects.avisoHorario = undefined;
+        return `${contenido}\n\nAVISO: ${aviso}`;
+      };
       turn.toolCalls.push({ name: call.function.name, input: parsed.value, ok: result.ok });
       turn.intent = call.function.name;
       /*
@@ -679,7 +792,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
         role: 'tool',
         tool_call_id: call.id,
         name: call.function.name,
-        content: result.ok ? JSON.stringify(result.data) : `ERROR: ${result.error}`,
+        content: conAvisoHorario(result.ok ? JSON.stringify(result.data) : `ERROR: ${result.error}`),
       });
     }
   }

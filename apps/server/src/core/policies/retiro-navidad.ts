@@ -1,0 +1,115 @@
+/*
+  EL 23/12 LOS BOX NAVIDEÑOS SE RETIRAN DE 14 A 21. NO HAY OTRO HORARIO.
+
+  Está escrito en el conocimiento, y el bot lo sabe: cuando le preguntan, lo
+  dice bien. Pero cuando la clienta dice "lo retira mi tía por la mañana", el
+  modelo copia lo que leyó. El 18/12 a Ana Pereyra le confirmó "el miércoles 23
+  de diciembre a las 10:00 hs", y había por lo menos dos pedidos más del 23
+  anotados a la mañana (10:30 y 9 a 12). El local se dio cuenta por el panel.
+
+  Así que se frena en los dos lugares donde el error llega a alguien:
+    - el pedido: si un box navideño se retira el 23 a una hora fuera de 14 a 21,
+      la hora se reemplaza por la franja y se le avisa al modelo;
+    - el mensaje: si nombra el 23 con "a la mañana" o con una hora fuera de la
+      franja, no sale así.
+
+  El Box Papá Noel no entra: se retira desde el 15/12 a partir de las 12 hs, y
+  el 23 tiene su propio horario de siempre.
+*/
+
+export const FRANJA_23 = '14:00 a 21:00';
+const DESDE = 14;
+const HASTA = 21;
+
+const sinTildes = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+/** ¿Es un box que se retira el 23/12 en la franja de 14 a 21? */
+export function esBoxDel23(
+  p: { name: string; category?: string | null } | null | undefined,
+): boolean {
+  if (!p) return false;
+  const nombre = sinTildes(p.name);
+  if (!nombre.startsWith('box')) return false;
+  if (/papa noel/.test(nombre)) return false;
+  const categoria = sinTildes(p.category ?? '');
+  return /navid|fiestas|popurri/.test(categoria) || /navid|fiestas|popurri/.test(nombre);
+}
+
+export const esEl23 = (fecha: string | null | undefined): boolean =>
+  !!fecha && /-12-23$/.test(fecha.trim());
+
+/**
+ * Las horas que nombra un texto como "10:00", "9 a 12", "10hs", "las 20:30".
+ * Solo números que se leen como hora: no agarra precios ni el "23" de la fecha.
+ */
+function horasNombradas(texto: string): number[] {
+  const horas: number[] = [];
+  const re =
+    /(?:\b(?:a las|las|desde las|tipo|de|entre las|hasta las)\s+)?\b(\d{1,2})(?:[:.](\d{2}))?\s*(hs|hrs|h|horas)?\b/gi;
+  for (const m of texto.matchAll(re)) {
+    const conPrefijo = /^(a las|las|desde las|tipo|de|entre las|hasta las)\s/i.test(m[0]);
+    const conMinutos = m[2] !== undefined;
+    const conSufijo = m[3] !== undefined;
+    if (!conPrefijo && !conMinutos && !conSufijo) continue;
+    const h = Number(m[1]);
+    if (h > 24) continue;
+    horas.push(h + (conMinutos ? Number(m[2]) / 60 : 0));
+  }
+  return horas;
+}
+
+/** La hora que se anotó en el pedido, ¿cae fuera de 14 a 21? Vacía no cuenta. */
+export function horaFueraDeFranja(hora: string | null | undefined): boolean {
+  if (!hora || !hora.trim()) return false;
+  const t = sinTildes(hora);
+  if (/manana|mediodia/.test(t)) return true;
+  // En el pedido la hora va sola: "10", "10:00", "9 a 12". Todo número cuenta.
+  const horas = [...t.matchAll(/\b(\d{1,2})(?:[:.](\d{2}))?\b/g)].map(
+    (m) => Number(m[1]) + (m[2] ? Number(m[2]) / 60 : 0),
+  );
+  return horas.some((h) => h < DESDE || h > HASTA);
+}
+
+/**
+ * ¿El mensaje le dice a la clienta que retira el 23 a la mañana o a una hora
+ * fuera de la franja? Mira la oración del 23, no el mensaje entero: "abrimos
+ * a las 9" en otra línea no tiene que ver con el retiro del box.
+ */
+export function mensajeConHorarioMal23(texto: string): boolean {
+  for (const entera of oracionesDel23(texto)) {
+    // El Box Papá Noel tiene otro horario (desde el 15/12, desde las 12): su tramo no cuenta.
+    const oracion = entera.replace(/pap[aá] noel[^.\n]*/gi, '');
+    const t = sinTildes(oracion);
+    if (/\b(por|a) la manana\b|\bde manana\b|\bmediodia\b/.test(t)) return true;
+    if (
+      horasNombradas(oracion.replace(/\b23\s*(\/\s*12|de diciembre)/gi, '')).some(
+        (h) => h < DESDE || h > HASTA,
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function oracionesDel23(texto: string): string[] {
+  return texto
+    .split(/\n+|(?<=[.!?])\s+/)
+    .filter((o) => /\b23\s*(\/\s*12|de diciembre)|miercoles 23|miércoles 23/i.test(o));
+}
+
+/** El último recurso: en la oración del 23, la hora equivocada pasa a ser la franja. */
+export function corregirHorario23(texto: string): string {
+  return texto
+    .split(/(\n+)/)
+    .map((linea) => {
+      if (!/\b23\s*(\/\s*12|de diciembre)|mi[eé]rcoles 23/i.test(linea)) return linea;
+      return linea
+        .replace(/\b(por|a) la mañana\b|\bde mañana\b|\bal mediod[ií]a\b/gi, 'de 14 a 21 hs')
+        .replace(
+          /\b(a las|desde las|tipo|entre las|de)\s+\d{1,2}(?:[:.]\d{2})?\s*(?:hs|hrs|h|horas)?(?:\s*(?:a|y|hasta)\s*(?:las\s+)?\d{1,2}(?:[:.]\d{2})?\s*(?:hs|hrs|h|horas)?)?/gi,
+          (m) => (horasNombradas(m).some((h) => h < DESDE || h > HASTA) ? 'de 14 a 21 hs' : m),
+        );
+    })
+    .join('');
+}
