@@ -9,7 +9,7 @@
  *
  *   npx tsx --env-file=../../.env.produccion scripts/ensayar-turno.mts casos.json
  *
- * casos.json: [{ "nombre": "...", "charla": [["in", "hola"], ["out", "..."], ["in", "..."]] }]
+ * casos.json: [{ "nombre": "...", "charla": [["in", "hola"], ["out", "..."], ["local", "lo escribe el local"], ["in", "..."]] }]
  *
  * APAGAR=id1,id2 ensaya como si esos productos estuvieran apagados hoy (en las
  * listas del día y en las búsquedas), sin tocar el catálogo real.
@@ -67,9 +67,9 @@ const repos = new Proxy(reales, {
 }) as typeof reales;
 
 const ahora = new Date().toISOString();
-const msg = (direction: 'in' | 'out', text: string, i: number): StoredMessage => ({
+const msg = (rol: 'in' | 'out' | 'local', text: string, i: number): StoredMessage => ({
   id: `m_ensayo_${i}`, conversationId: 'conv_ensayo', channel: 'whatsapp', channelMessageId: null,
-  direction, author: direction === 'in' ? 'human' : 'bot', contentKind: 'text', text,
+  direction: rol === 'in' ? 'in' : 'out', author: rol === 'out' ? 'bot' : 'human', contentKind: 'text', text,
   payload: { kind: 'text', text }, intent: null, handler: null, latencyMs: null,
   inputTokens: null, outputTokens: null, cacheReadTokens: null, costUsd: null,
   createdAt: new Date(Date.now() - (100 - i) * 60_000).toISOString(),
@@ -87,7 +87,7 @@ const contact = {
   firstSeenAt: ahora, lastSeenAt: ahora,
 } as unknown as Contact;
 
-const CASOS: Array<{ nombre: string; charla: Array<['in' | 'out', string]> }> = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+const CASOS: Array<{ nombre: string; charla: Array<['in' | 'out' | 'local', string]> }> = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 
 const [settingsReales, products, quickReplies, activeCampaigns, courses] = await Promise.all([
   repos.settings.read(), repos.products.list(), repos.quickReplies.list(),

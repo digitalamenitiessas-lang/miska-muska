@@ -72,3 +72,21 @@ if (volcado) {
   console.log(`\n${frenados.length} de ${lineas.length} mensajes con el 23 se frenarían:`);
   for (const l of frenados) console.log(' -', l.slice(0, 220));
 }
+
+// Insistencia y excepción del local (pedido de Agus, 18/12).
+import { huboExcepcionDelLocal, insisteConOtroHorario } from '../src/core/policies/retiro-navidad.js';
+const m = (direction: string, author: string, text: string) => ({ direction, author, text });
+const insistencia: Array<[ReturnType<typeof m>[], boolean, boolean]> = [
+  // [charla, insiste, excepción]
+  [[m('in', 'human', 'lo retiro a la mañana'), m('out', 'bot', 'el 23 se retira de 14 a 21 hs'), m('in', 'human', 'no puedo, a la mañana tipo 10 no?')], true, false],
+  [[m('in', 'human', 'lo retiro a la mañana')], false, false],
+  [[m('out', 'bot', 'el 23 se retira de 14 a 21 hs'), m('in', 'human', 'dale, paso a las 18')], false, false],
+  [[m('out', 'bot', 'el 23 se retira de 14 a 21 hs'), m('in', 'human', 'puedo a las 10?'), m('out', 'human', 'Dale, te hacemos la excepción, pasá a las 10')], true, true],
+];
+for (const [charla, insiste, excepcion] of insistencia) {
+  if (insisteConOtroHorario(charla) !== insiste || huboExcepcionDelLocal(charla) !== excepcion) {
+    console.log('INSISTENCIA MAL:', charla.map((x) => x.text).join(' | '));
+    process.exitCode = 1;
+  }
+}
+console.log('insistencia probada');

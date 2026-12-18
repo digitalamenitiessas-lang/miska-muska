@@ -54,6 +54,8 @@ export interface ToolDefinition {
 }
 
 export interface ToolContext {
+  /** El local ya le acordó a esta clienta otra hora para el 23/12: no se pisa. */
+  excepcionHorario23?: boolean;
   repos: Repositories;
   conversation: Conversation;
   contact: Contact;
@@ -1077,6 +1079,7 @@ export async function executeTool(
         */
         if (
           modalidad === 'retira-local' &&
+          !ctx.excepcionHorario23 &&
           esEl23(draft.deliveryDate) &&
           horaFueraDeFranja(draft.deliveryTime) &&
           items.some((i) => esBoxDel23(productsById.get(i.productId ?? '')))

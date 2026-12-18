@@ -113,3 +113,47 @@ export function corregirHorario23(texto: string): string {
     })
     .join('');
 }
+
+/*
+  SI INSISTE, LO DECIDE EL LOCAL.
+
+  Del local (18/12): "si insiste que derive a atención y podemos hacer la
+  excepción antes que perder la venta por el horario". Así que el bot dice
+  una vez que el 23 es de 14 a 21; si la clienta vuelve a pedir otra hora, no
+  se le repite la regla: se le dice que se consulta y se avisa al local. Y si
+  alguien del local ya le acordó otra hora en la charla, eso manda.
+*/
+
+/** ¿El cliente pide un horario fuera de 14 a 21 ("a la mañana", "tipo 10")? */
+export function pideOtroHorario(texto: string): boolean {
+  const t = sinTildes(texto);
+  if (/\b(a la|por la|de) manana\b|\btemprano\b|\bmediodia\b/.test(t)) return true;
+  return horasNombradas(texto).some((h) => h < DESDE || h > HASTA);
+}
+
+interface MensajeDeLaCharla {
+  direction: string;
+  author: string;
+  text: string;
+}
+
+/** ¿Alguien del local ya le acordó otra hora para el 23 en esta charla? */
+export const huboExcepcionDelLocal = (charla: MensajeDeLaCharla[]): boolean =>
+  charla.some(
+    (m) =>
+      m.direction === 'out' &&
+      m.author !== 'bot' &&
+      (/excepci/i.test(m.text ?? '') || mensajeConHorarioMal23(m.text ?? '')),
+  );
+
+/** ¿El bot ya le dijo que el 23 es de 14 a 21, y la clienta vuelve a pedir otra hora? */
+export function insisteConOtroHorario(charla: MensajeDeLaCharla[]): boolean {
+  const ultimoCliente = [...charla].reverse().find((m) => m.direction === 'in');
+  if (!ultimoCliente || !pideOtroHorario(ultimoCliente.text ?? '')) return false;
+  return charla.some(
+    (m) =>
+      m.direction === 'out' &&
+      m.author === 'bot' &&
+      /\b14\s*(:00)?\s*(a|y|hasta)\s*(las\s*)?21\b/.test(m.text ?? ''),
+  );
+}

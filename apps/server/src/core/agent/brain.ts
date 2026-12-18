@@ -30,7 +30,13 @@ import { log } from '../events/bus.js';
 import { normalizeBubbles, suenaAEspana } from '../policies/writing.js';
 import { corregirTotal } from '../policies/totales.js';
 import { corregirPreciosMal, preciosMalEnLista } from '../policies/precios.js';
-import { corregirHorario23, esBoxDel23, mensajeConHorarioMal23 } from '../policies/retiro-navidad.js';
+import {
+  corregirHorario23,
+  esBoxDel23,
+  huboExcepcionDelLocal,
+  insisteConOtroHorario,
+  mensajeConHorarioMal23,
+} from '../policies/retiro-navidad.js';
 import { pareceUnaPregunta } from '../policies/preguntas.js';
 import { aliasDeCursos, necesitaLasOcasionales } from '../policies/rules.js';
 import { corregirDatosDePago, datosDePagoMal } from '../policies/pagos.js';
@@ -294,6 +300,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
   };
 
   const { settings, history, dailyContext, toolContext } = input;
+  toolContext.excepcionHorario23 = huboExcepcionDelLocal(history);
   const model = settings.model || config.openrouter.model;
 
   if (config.dryRun || !config.openrouter.apiKey) {
@@ -547,20 +554,44 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
             esBoxDel23(dailyContext.products.find((p) => p.id === i.productId)),
           ),
         );
-      const horario23Mal = hablaDeBox23 && mensajeConHorarioMal23(textoDelTurno);
-      if (horario23Mal && !horario23Rehecho && round < MAX_TOOL_ROUNDS - 1) {
+      // Si alguien del local ya le acordó otra hora, eso manda. Si la clienta
+      // insiste después de que se le dijo 14 a 21, lo decide el local (pedido
+      // de Agus, 18/12): se avisa y el bot dice que lo consulta.
+      const excepcion23 = toolContext.excepcionHorario23 === true;
+      const insiste23 = hablaDeBox23 && !excepcion23 && insisteConOtroHorario(history);
+      if (insiste23 && !toolContext.effects.escalate) {
+        const pidio = [...history].reverse().find((m) => m.direction === 'in')?.text ?? '';
+        toolContext.effects.escalate = {
+          reason: 'horario_23',
+          summary:
+            `Insiste con retirar el box del 23 fuera de 14 a 21 ("${pidio.slice(0, 120)}"). ` +
+            'El bot le dijo que lo consulta. Si le hacen la excepción, decíselo vos en el chat; ' +
+            'si no, confirmale de 14 a 21.',
+          soloAvisar: true,
+        };
+        log('warn', `INSISTE CON OTRO HORARIO PARA EL 23, SE AVISA AL LOCAL (${toolContext.conversation.id}).`);
+      }
+      const horario23Mal = hablaDeBox23 && !excepcion23 && mensajeConHorarioMal23(textoDelTurno);
+      const repiteLaRegla =
+        insiste23 && !/consult|chequ|averig|te confirm|le pregunt/i.test(textoDelTurno);
+      if ((horario23Mal || repiteLaRegla) && !horario23Rehecho && round < MAX_TOOL_ROUNDS - 1) {
         horario23Rehecho = true;
         log('warn', `HORARIO DEL 23 MAL EN EL MENSAJE, SE REHACE (${toolContext.conversation.id}).`);
         messages.push({ role: 'assistant', content: text });
         messages.push({
           role: 'user',
-          content:
-            '[nota del sistema] Ese mensaje NO se mandó: el 23/12 los box navideños se retiran ' +
-            'SOLO de 14 a 21 hs, y le diste otro horario (la mañana o una hora fuera de esa ' +
-            'franja). Escribilo de nuevo diciendo que se retira de 14 a 21 hs, aunque el ' +
-            'cliente haya pedido otra hora: si pidió la mañana, aclarale con buena onda que ese ' +
-            'día es de 14 a 21. Para el cliente es tu primer mensaje: no pidas disculpas ni ' +
-            'menciones esta corrección.',
+          content: insiste23
+            ? '[nota del sistema] Ese mensaje NO se mandó. La clienta insiste con otro horario ' +
+              'para retirar el 23, y eso lo decide el local: ya les avisé, pueden hacer una ' +
+              'excepción. Decile en una o dos líneas, con buena onda, que lo consultás con el ' +
+              'local y en un rato le confirman. NO le confirmes ninguna hora y no le repitas ' +
+              'que es de 14 a 21. Para el cliente es tu primer mensaje: no menciones esta nota.'
+            : '[nota del sistema] Ese mensaje NO se mandó: el 23/12 los box navideños se retiran ' +
+              'SOLO de 14 a 21 hs, y le diste otro horario (la mañana o una hora fuera de esa ' +
+              'franja). Escribilo de nuevo diciendo que se retira de 14 a 21 hs, aunque el ' +
+              'cliente haya pedido otra hora: si pidió la mañana, aclarale con buena onda que ese ' +
+              'día es de 14 a 21. Para el cliente es tu primer mensaje: no pidas disculpas ni ' +
+              'menciones esta corrección.',
         });
         continue;
       }
