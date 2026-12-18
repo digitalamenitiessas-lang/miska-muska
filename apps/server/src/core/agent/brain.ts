@@ -37,6 +37,11 @@ import {
   insisteConOtroHorario,
   mensajeConHorarioMal23,
 } from '../policies/retiro-navidad.js';
+import {
+  corregirHorarioDegustacion,
+  hablaSoloDeDegustacion,
+  mensajeConDegustacionMal,
+} from '../policies/box-degustacion.js';
 import { pareceUnaPregunta } from '../policies/preguntas.js';
 import { aliasDeCursos, necesitaLasOcasionales } from '../policies/rules.js';
 import { corregirDatosDePago, datosDePagoMal } from '../policies/pagos.js';
@@ -370,6 +375,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
   /** El mensaje con un precio mal se rehace una sola vez; ver más abajo. */
   let precioRehecho = false;
   let horario23Rehecho = false;
+  let degustacionRehecho = false;
   let pagoRehecho = false;
   let revisionRehecha = false;
   /** Lo mismo para el alias pasado sin un pedido cargado. */
@@ -561,14 +567,17 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       */
       const textoDelTurno = turn.bubbles.join('\n');
       const pedidosDelTurno = [...dailyContext.openOrders, toolContext.effects.createdOrder];
+      const recientes = [textoDelTurno, ...history.slice(-10).map((m) => m.text ?? '')];
+      const soloDegustacion = hablaSoloDeDegustacion(recientes);
       const hablaDeBox23 =
-        /\bbox\b/i.test(textoDelTurno) ||
+        !soloDegustacion &&
+        (/\bbox\b/i.test(textoDelTurno) ||
         history.slice(-10).some((m) => /\bbox\b/i.test(m.text ?? '')) ||
         pedidosDelTurno.some((o) =>
           o?.items.some((i) =>
             esBoxDel23(dailyContext.products.find((p) => p.id === i.productId)),
           ),
-        );
+        ));
       // Si alguien del local ya le acordó otra hora, eso manda. Si la clienta
       // insiste después de que se le dijo 14 a 21, lo decide el local (pedido
       // de Agus, 18/12): se avisa y el bot dice que lo consulta.
@@ -613,6 +622,38 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       if (horario23Mal) {
         log('warn', `HORARIO DEL 23 MAL OTRA VEZ, SE CORRIGE A 14 A 21 (${toolContext.conversation.id}).`);
         turn.bubbles = turn.bubbles.map(corregirHorario23);
+      }
+      /*
+        EL BOX DEGUSTACIÓN: SOLO EL 23 O EL 24, DE 11 A 16 HS (local, 18/12).
+        Si el mensaje le da otro día u otra hora, se rehace una vez; si vuelve
+        mal, la hora se corrige a 11 a 16. Ver policies/box-degustacion.ts.
+      */
+      const hablaDeDegustacion = recientes.some((t) => /degustaci/i.test(t));
+      const degustacionMal = hablaDeDegustacion
+        ? mensajeConDegustacionMal(turn.bubbles.join('\n'), soloDegustacion)
+        : [];
+      if (degustacionMal.length && !degustacionRehecho && round < MAX_TOOL_ROUNDS - 1) {
+        degustacionRehecho = true;
+        log(
+          'warn',
+          `BOX DEGUSTACIÓN MAL EN EL MENSAJE (${degustacionMal.join('; ')}), SE REHACE (${toolContext.conversation.id}).`,
+        );
+        messages.push({ role: 'assistant', content: text });
+        messages.push({
+          role: 'user',
+          content:
+            '[nota del sistema] Ese mensaje NO se mandó: el Box Degustación se retira SOLO el ' +
+            'miércoles 23 o el jueves 24 de diciembre, de 11 a 16 hs, y le diste otro día u otra ' +
+            `hora (${degustacionMal.join('; ')}). Escribilo de nuevo con eso, aunque el cliente ` +
+            'haya pedido otra cosa: aclarale con buena onda que ese box es solo el 23 o el 24 de ' +
+            '11 a 16. Para el cliente es tu primer mensaje: no pidas disculpas ni menciones esta ' +
+            'corrección.',
+        });
+        continue;
+      }
+      if (degustacionMal.length) {
+        log('warn', `BOX DEGUSTACIÓN MAL OTRA VEZ, SE CORRIGE LA HORA (${toolContext.conversation.id}).`);
+        turn.bubbles = turn.bubbles.map((b) => corregirHorarioDegustacion(b, soloDegustacion));
       }
       /*
         LOS DATOS DE PAGO SALEN EXACTOS O NO SALEN.

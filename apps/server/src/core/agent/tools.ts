@@ -37,6 +37,12 @@ import {
   type OrderDraft,
 } from '../policies/rules.js';
 import { FRANJA_23, esBoxDel23, esEl23, horaFueraDeFranja } from '../policies/retiro-navidad.js';
+import {
+  FRANJA_DEGUSTACION,
+  esBoxDegustacion,
+  fechaValidaDegustacion,
+  horaFueraDeDegustacion,
+} from '../policies/box-degustacion.js';
 import { nombreUsable, telefonoUsable } from '../policies/nombres.js';
 import { llegoComprobante } from '../policies/comprobantes.js';
 import { localMinutes, localToday } from '../store/db.js';
@@ -1092,6 +1098,46 @@ export async function executeTool(
             'confirmes ninguna hora de la mañana.';
           draft.deliveryTime = FRANJA_23;
           horaDeclarada = FRANJA_23;
+        }
+
+        /*
+          El Box Degustación se retira SOLO el 23 o el 24 de diciembre, de 11 a
+          16 hs. Otra fecha no se carga; otra hora se anota como la franja. Ver
+          policies/box-degustacion.ts.
+        */
+        if (items.some((i) => esBoxDegustacion(productsById.get(i.productId ?? '')))) {
+          if (!ctx.forzado && draft.deliveryDate && !fechaValidaDegustacion(draft.deliveryDate)) {
+            log('warn', `BOX DEGUSTACIÓN PARA OTRA FECHA: ${draft.deliveryDate}, no se carga`);
+            return {
+              ok: false,
+              error:
+                `No pude cargar el pedido: el Box Degustación se retira SOLO el miércoles 23 o ` +
+                `el jueves 24 de diciembre, de 11 a 16 hs, y quedó para el ${draft.deliveryDate}. ` +
+                'Preguntale si lo quiere para el 23 o para el 24, y volvé a cargarlo con esa fecha.',
+            };
+          }
+          if (!ctx.forzado && modalidad !== 'retira-local') {
+            log('warn', `BOX DEGUSTACIÓN CON ENVÍO (${modalidad}), no se carga`);
+            return {
+              ok: false,
+              error:
+                'No pude cargar el pedido: el Box Degustación se retira en el local (Marcos Paz ' +
+                '473), el 23 o el 24 de diciembre de 11 a 16 hs. Si quiere envío, decile que lo ' +
+                'consultás con el local y llamá a escalar_a_humano.',
+            };
+          }
+          if (horaFueraDeDegustacion(draft.deliveryTime)) {
+            log(
+              'warn',
+              `HORARIO DEL DEGUSTACIÓN FUERA DE FRANJA: "${draft.deliveryTime}" → ${FRANJA_DEGUSTACION}`,
+            );
+            ctx.effects.avisoHorario =
+              `El Box Degustación se retira SOLO de 11 a 16 hs. La clienta pidió ` +
+              `"${draft.deliveryTime}", y eso no se puede: el pedido quedó anotado de 11 a 16. ` +
+              'Decíselo claro y con buena onda, y NO le confirmes otra hora.';
+            draft.deliveryTime = FRANJA_DEGUSTACION;
+            horaDeclarada = FRANJA_DEGUSTACION;
+          }
         }
 
         // El nombre del perfil no completa el pedido, pero evita volver a pedirlo.

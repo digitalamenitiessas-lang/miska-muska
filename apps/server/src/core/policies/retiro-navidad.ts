@@ -31,6 +31,8 @@ export function esBoxDel23(
   const nombre = sinTildes(p.name);
   if (!nombre.startsWith('box')) return false;
   if (/papa noel/.test(nombre)) return false;
+  // El Box Degustación tiene su propio retiro (23 o 24, de 11 a 16): ver box-degustacion.ts.
+  if (/degustaci/.test(nombre)) return false;
   const categoria = sinTildes(p.category ?? '');
   return /navid|fiestas|popurri/.test(categoria) || /navid|fiestas|popurri/.test(nombre);
 }
@@ -42,7 +44,7 @@ export const esEl23 = (fecha: string | null | undefined): boolean =>
  * Las horas que nombra un texto como "10:00", "9 a 12", "10hs", "las 20:30".
  * Solo números que se leen como hora: no agarra precios ni el "23" de la fecha.
  */
-function horasNombradas(texto: string): number[] {
+export function horasNombradas(texto: string): number[] {
   const horas: number[] = [];
   const re =
     /(?:\b(?:a las|las|desde las|tipo|de|entre las|hasta las)\s+)?\b(\d{1,2})(?:[:.](\d{2}))?\s*(hs|hrs|h|horas)?\b/gi;
@@ -78,7 +80,9 @@ export function horaFueraDeFranja(hora: string | null | undefined): boolean {
 export function mensajeConHorarioMal23(texto: string): boolean {
   for (const entera of oracionesDel23(texto)) {
     // El Box Papá Noel tiene otro horario (desde el 15/12, desde las 12): su tramo no cuenta.
-    const oracion = entera.replace(/pap[aá] noel[^.\n]*/gi, '');
+    const oracion = entera
+      .replace(/pap[aá] noel[^.\n]*/gi, '')
+      .replace(/degustaci[oó]n[^.\n]*/gi, '');
     const t = sinTildes(oracion);
     if (/\b(por|a) la manana\b|\bde manana\b|\bmediodia\b/.test(t)) return true;
     if (
