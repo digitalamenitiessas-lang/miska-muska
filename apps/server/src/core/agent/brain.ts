@@ -55,6 +55,9 @@ import {
   diceQueSeArmaYa,
   fechaLegible,
   fechasMal,
+  diceQueNoHayPedido,
+  leHaceEncargarDeNuevo,
+  preguntaPorSuPedido,
   hablaDeAlergia,
   preguntaElPrecio,
   tienePrecio,
@@ -730,6 +733,25 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
               'le confirman',
           );
         }
+      }
+      if (
+        diceQueNoHayPedido(textoFinal) ||
+        (preguntaPorSuPedido(ultimoDelCliente) && leHaceEncargarDeNuevo(textoFinal))
+      ) {
+        if (!toolContext.effects.escalate) {
+          toolContext.effects.escalate = {
+            reason: 'consulta_pedido',
+            summary:
+              `Pregunta por su pedido y el bot no lo encontró: "${ultimoDelCliente.slice(0, 140)}". ` +
+              'Puede estar cargado por afuera: fijate y contestale vos.',
+            soloAvisar: true,
+          };
+        }
+        problemas.push(
+          'no le digas que no hay pedido ni que no lo encontrás: puede estar cargado por ' +
+            'afuera y el cliente se preocupa. Decile que lo chequeás con el local y que en ' +
+            'un ratito le confirman',
+        );
       }
       if (problemas.length && !revisionRehecha && round < MAX_TOOL_ROUNDS - 1) {
         revisionRehecha = true;

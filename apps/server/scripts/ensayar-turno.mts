@@ -94,7 +94,9 @@ const [settingsReales, products, quickReplies, activeCampaigns, courses] = await
   repos.campaigns.listActive(), repos.courses.list({ onlyActive: true }),
 ]);
 // MODELO=anthropic/claude-sonnet-4.5 ensaya con otro modelo sin tocar los Ajustes.
-const settings = process.env.MODELO ? { ...settingsReales, model: process.env.MODELO } : settingsReales;
+// CONOCIMIENTO=archivo.txt ensaya con otro conocimiento sin tocar los Ajustes.
+const conBase = process.env.CONOCIMIENTO ? { ...settingsReales, conocimiento: readFileSync(process.env.CONOCIMIENTO, 'utf8') } : settingsReales;
+const settings = process.env.MODELO ? { ...conBase, model: process.env.MODELO } : conBase;
 if (process.env.MODELO) console.log(`  modelo: ${settings.model}`);
 const campaigns = await Promise.all(activeCampaigns.map(async (campaign) => ({ campaign, skus: await repos.campaigns.skus(campaign.id) })));
 

@@ -134,3 +134,30 @@ export const hablaDeAlergia = (texto: string): boolean =>
 /** ¿El mensaje ya dice que se consulta, en vez de afirmar? */
 export const diceQueConsulta = (texto: string): boolean =>
   /\b(consult|chequ|averig|confirm[oa]|pregunt[oa] en|lo veo con)/.test(sinTildes(texto));
+
+/* ------------------------------------------------- "no encuentro tu pedido" */
+
+/*
+  El conocimiento lo dice ("muchas veces el pedido puede estar hecho por afuera,
+  no le respondas que no encontrás ningún pedido"), y el bot lo hacía igual: el
+  ensayo del 18/12 con "¿Ya puedo mandar a retirar?" contestó "No tengo ningún
+  pedido cargado en esta charla". La clienta que ya pagó se asusta.
+*/
+
+/** ¿El mensaje le dice al cliente que no hay pedido suyo? */
+export const diceQueNoHayPedido = (texto: string): boolean =>
+  /\bno (?:te )?(?:encuentro|encontre|tengo|veo|figura|aparece|hay|tenemos)\s+(?:ningun|ning[uú]n|un|tu|el)?\s*pedido/.test(
+    sinTildes(texto),
+  ) || /\bno (?:hay|tengo|encuentro) (?:nada|ningun[oa]?) (?:cargad|a tu nombre)/.test(sinTildes(texto));
+
+/** ¿El cliente pregunta por un pedido que ya hizo (si está listo, si ya lo retira)? */
+export const preguntaPorSuPedido = (texto: string): boolean =>
+  /\b(mi pedido|ya (?:puedo|pueden|podemos|esta|lo|la) (?:mandar a )?(?:retir|busc|pasar|list)|mandar a (?:retirar|buscar)|esta listo|ya esta mi)/.test(
+    sinTildes(texto),
+  );
+
+/** ¿El bot le contesta como si no hubiera pedido, pidiéndole que encargue de nuevo? */
+export const leHaceEncargarDeNuevo = (texto: string): boolean =>
+  /\b(que (?:querias|estabas buscando|queres|necesitas) (?:pedir|encargar)|armamos el pedido|queres encargar algo)/.test(
+    sinTildes(texto),
+  );
