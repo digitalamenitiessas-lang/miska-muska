@@ -62,14 +62,29 @@ const OUTSIDE_WINDOW_CODES = new Set([131047, 131026]);
  */
 const TIMEOUT_MS = 15_000;
 
+/*
+  USUARIOS CON NOMBRE DE USUARIO (BSUID).
+
+  Desde que WhatsApp tiene nombres de usuario, quien usa uno puede escribir sin
+  que Meta mande su teléfono: `from` y `wa_id` no vienen, y en su lugar vienen
+  `from_user_id` y `user_id`, un id propio de este negocio ("AR.1234..."). El
+  18/12/2026 esos mensajes fallaban al guardarse (el contacto quedaba sin id) y
+  la clienta no recibía respuesta. Ahora el id es el BSUID cuando no hay
+  teléfono, y para contestarle se manda `recipient` en vez de `to`.
+*/
 interface WaContact {
-  wa_id: string;
-  profile?: { name?: string };
+  wa_id?: string;
+  user_id?: string;
+  profile?: { name?: string; username?: string };
 }
+
+/** ¿Es un id de usuario de WhatsApp (BSUID) y no un teléfono? */
+export const esBsuid = (id: string): boolean => /^[A-Z]{2}\./.test(id);
 
 interface WaMessage {
   id: string;
-  from: string;
+  from?: string;
+  from_user_id?: string;
   timestamp: string;
   type: string;
   text?: { body: string };
@@ -184,28 +199,38 @@ export class WhatsAppAdapter implements ChannelAdapter {
         }
 
         const contactsByWaId = new Map(
-          (value.contacts ?? []).map((c) => [c.wa_id, c] as const),
+          (value.contacts ?? []).flatMap((c) =>
+            [c.wa_id, c.user_id].filter((k): k is string => !!k).map((k) => [k, c] as const),
+          ),
         );
 
         for (const msg of value.messages ?? []) {
           const content = this.#content(msg);
           if (!content) continue;
-          const profile = contactsByWaId.get(msg.from);
+          const quien = msg.from ?? msg.from_user_id;
+          if (!quien) {
+            log('warn', `Mensaje de WhatsApp sin remitente (${msg.id}), campos: ${Object.keys(msg).join(', ')}`);
+            continue;
+          }
+          const profile = contactsByWaId.get(quien);
           out.push({
             id: newId('in_'),
             channel: this.id,
             channelMessageId: msg.id,
             ref: {
               channel: this.id,
-              externalId: msg.from,
+              externalId: quien,
               businessPhoneId: value.metadata?.phone_number_id,
               businessAccountId: entry.id,
             },
             contact: {
-              externalId: msg.from,
-              displayName: profile?.profile?.name ?? `+${msg.from}`,
-              // En WhatsApp el wa_id ES el teléfono en E.164 sin '+'.
-              phone: `+${msg.from}`,
+              externalId: quien,
+              displayName:
+                profile?.profile?.name ??
+                (profile?.profile?.username ? `@${profile.profile.username}` : msg.from ? `+${msg.from}` : 'Cliente de WhatsApp'),
+              username: profile?.profile?.username,
+              // En WhatsApp el wa_id ES el teléfono en E.164 sin '+'. Con BSUID no hay teléfono.
+              phone: msg.from ? `+${msg.from}` : undefined,
             },
             timestamp: new Date(Number(msg.timestamp) * 1000).toISOString(),
             content,
@@ -369,7 +394,9 @@ export class WhatsAppAdapter implements ChannelAdapter {
         return { ok: true };
     }
 
-    return this.#post({ messaging_product: 'whatsapp', recipient_type: 'individual', to, ...body });
+    // A un BSUID se le escribe con `recipient`, no con `to` (ver arriba).
+    const destino = esBsuid(to) ? { recipient: to } : { to };
+    return this.#post({ messaging_product: 'whatsapp', recipient_type: 'individual', ...destino, ...body });
   }
 
   /**
