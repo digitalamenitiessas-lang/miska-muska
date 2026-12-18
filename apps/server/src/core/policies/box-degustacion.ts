@@ -73,13 +73,17 @@ function diasNombrados(oracion: string): number[] {
 export function mensajeConDegustacionMal(texto: string, soloDegustacion: boolean): string[] {
   const mal: string[] = [];
   for (const oracion of oracionesDelDegustacion(texto, soloDegustacion)) {
-    const t = sinTildes(oracion);
-    const dias = diasNombrados(oracion).filter((d) => d !== 23 && d !== 24);
+    // Lo que dice de los OTROS box ("los demás son de 14 a 21") tiene su propio horario: no cuenta.
+    const propia = oracion.replace(/\b(los (otros|dem[aá]s)|el (box )?(felices|popurr)|al de los otros)[^.\n]*/gi, '');
+    const t = sinTildes(propia);
+    const dias = diasNombrados(propia).filter((d) => d !== 23 && d !== 24);
     if (dias.length) mal.push(`día ${dias.join(', ')}`);
     if (/\b(hoy mismo|retirar hoy|retiras hoy|para hoy)\b/.test(t)) mal.push('hoy');
-    const sinFechas = oracion.replace(/\b\d{1,2}\s*(\/\s*12\b|de diciembre)/gi, '');
+    // 'A las 18 ya está cerrado' explica la regla, no la rompe: en una oración que niega, la hora no cuenta.
+    const niega = /\bno\b|cerrad|fuera de|no se puede/.test(t);
+    const sinFechas = propia.replace(/\b\d{1,2}\s*(\/\s*12\b|de diciembre)/gi, '');
     const horas = horasNombradas(sinFechas).filter((h) => h < DESDE || h > HASTA);
-    if (horas.length) mal.push(`hora ${horas.join(', ')}`);
+    if (horas.length && !niega) mal.push(`hora ${horas.join(', ')}`);
   }
   return mal;
 }

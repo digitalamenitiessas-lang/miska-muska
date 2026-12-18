@@ -120,8 +120,9 @@ export interface ToolContext {
  * Eran 2. El 14/12/2026 el local pidió que a "qué tenés para Navidad" el bot
  * conteste con sus tres flyers (los dos box y el de pan dulces y budines):
  * "te dan más ganas de comprar" que una lista larga. Tres sigue siendo poco.
+ * El 18/12 se sumó el Box Degustación a esa respuesta: cuatro flyers.
  */
-const MAX_FOTOS_POR_TURNO = 3;
+const MAX_FOTOS_POR_TURNO = 4;
 
 /*
   Meta solo descarga imágenes por HTTPS público, y falla en silencio con
