@@ -2264,7 +2264,11 @@ export async function executeTool(
           url: producto.imageUrl,
           caption: texto || undefined,
           alt: compartida
-            ? `Foto de ${comparten.length} productos: ${comparten.map((p) => p.name).join(', ')}`
+            ? // Sin los tamaños repetidos ("Pan dulce Kinder 1/2 kg" y "1/4 kg" son uno):
+              // en el panel salían ocho renglones abajo del flyer (19/12).
+              `Foto de ${comparten.length} productos: ${[
+                ...new Set(comparten.map((p) => p.name.replace(/\s+\d+\/\d+\s*kg\b.*$/i, '').trim())),
+              ].join(', ')}`
             : producto.name,
         });
 

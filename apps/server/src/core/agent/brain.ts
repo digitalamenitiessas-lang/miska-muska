@@ -757,6 +757,30 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
           `hay fechas mal (${fechas.join('; ')}). Calendario: ${calendario(hoy)}`,
         );
       }
+      /*
+        "BOX INTERACTIVO" ES EL BOX PAPÁ NOEL. La publicidad lo llama así y manda
+        "¿Cuánto cuesta el box interactivo?". El 19/12 llegaron nueve en un rato y
+        el bot les contestó "no tenemos un box interactivo" con una lista de otros
+        box. Pedido de Agus: que conteste el Box Papá Noel y mande la foto.
+      */
+      const preguntaInteractivo = history
+        .slice(-4)
+        .some((m) => m.direction === 'in' && /interactiv/i.test(m.text ?? ''));
+      const mandoFotoPapaNoel = (toolContext.effects.photos ?? []).some((p) =>
+        /pap[aá] noel/i.test(p.alt ?? ''),
+      );
+      if (
+        preguntaInteractivo &&
+        (!/pap[aá] noel/i.test(textoFinal) ||
+          /no (tenemos|tengo|hay|hacemos|encontr)[^.\n]*interactiv/i.test(textoFinal) ||
+          !mandoFotoPapaNoel)
+      ) {
+        problemas.push(
+          'preguntó por el "box interactivo": es el Box Papá Noel (la publicidad lo llama así). ' +
+            'Mandá su foto con mandar_foto y decí en un mensaje corto qué trae y el precio. No ' +
+            'digas que no tenemos un box interactivo ni le muestres otros box para que elija',
+        );
+      }
       if (hablaDeAlergia(ultimoDelCliente)) {
         if (!toolContext.effects.escalate) {
           toolContext.effects.escalate = {

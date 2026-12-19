@@ -139,7 +139,10 @@ export function palabrasDeBusqueda(consulta: string): string[] {
     .filter((p) => p && !PALABRAS_VACIAS.has(p))
     .map((p) => (p.length > 4 && p.endsWith('es') ? p.slice(0, -2) : p.length > 3 && p.endsWith('s') ? p.slice(0, -1) : p))
     // "navideño" y "Navidad" (la categoría) son la misma búsqueda.
-    .map((p) => (p.startsWith('navid') ? 'navid' : p));
+    .map((p) => (p.startsWith('navid') ? 'navid' : p))
+    // La publicidad del Box Papá Noel lo llama "box interactivo" (19/12): el
+    // anuncio manda "¿Cuánto cuesta el box interactivo?" y la búsqueda no traía nada.
+    .flatMap((p) => (p.startsWith('interactiv') ? ['papa', 'noel'] : [p]));
 }
 
 /**
