@@ -96,7 +96,9 @@ const [settingsReales, products, quickReplies, activeCampaigns, courses] = await
 // MODELO=anthropic/claude-sonnet-4.5 ensaya con otro modelo sin tocar los Ajustes.
 // CONOCIMIENTO=archivo.txt ensaya con otro conocimiento sin tocar los Ajustes.
 const conBase = process.env.CONOCIMIENTO ? { ...settingsReales, conocimiento: readFileSync(process.env.CONOCIMIENTO, 'utf8') } : settingsReales;
-const settings = process.env.MODELO ? { ...conBase, model: process.env.MODELO } : conBase;
+const conModelo = process.env.MODELO ? { ...conBase, model: process.env.MODELO } : conBase;
+// NOCHE=1: simula que estamos fuera de la franja de pedidos (el reloj real no cambia).
+const settings = process.env.NOCHE ? { ...conModelo, pedidosDesde: '03:00', pedidosHasta: '03:01' } : conModelo;
 if (process.env.MODELO) console.log(`  modelo: ${settings.model}`);
 const campaigns = await Promise.all(activeCampaigns.map(async (campaign) => ({ campaign, skus: await repos.campaigns.skus(campaign.id) })));
 

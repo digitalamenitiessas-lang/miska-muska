@@ -36,6 +36,7 @@ import {
   sePuedenTomarPedidos,
 } from '../policies/rules.js';
 import { localToday } from '../store/db.js';
+import { ventaNocturnaNavidadActiva } from '../policies/venta-nocturna-navidad.js';
 import { normalizeWriting } from '../policies/writing.js';
 
 /** Marca que el modelo usa para cortar su respuesta en varias burbujas. */
@@ -536,7 +537,22 @@ export function buildDailyContext(input: DailyContextInput): string {
     distintas: la guarda impide cargarlo, esto hace que el bot lo diga bien
     desde el primer mensaje en vez de descubrirlo cuando ya prometió.
   */
-  if (!sePuedenTomarPedidos(settings, now)) {
+  if (!sePuedenTomarPedidos(settings, now) && ventaNocturnaNavidadActiva(now)) {
+    // Venta nocturna de Navidad (Sofi, 21/12): ver policies/venta-nocturna-navidad.ts.
+    const retoma = proximaHoraDePedidos(settings, now);
+    parts.push(
+      'ES DE NOCHE, PERO LO DE NAVIDAD SE VENDE IGUAL (hasta el miércoles 23 a la noche).\n' +
+        '- Todo lo de la sección Navidad y Año Nuevo (box navideños, Box Papá Noel, Box ' +
+        'Degustación, pan dulces, budines rellenos, box cookies navideño) lo tomás y lo cobrás ' +
+        'como de día: datos, crear_pedido, alias. Respetá los días y horarios de cada box.\n' +
+        '- Si lo quiere para mañana ANTES DE LAS 11 (o no sabe la hora), eso no lo confirmás: ' +
+        'ofrecele desde las 11 en adelante, y si necesita más temprano decile que a la mañana ' +
+        'el local le confirma si llega.\n' +
+        '- No prometas nada para ahora: el local está cerrado.\n' +
+        `- Lo que NO es de Navidad no se toma de noche: contestá lo que pregunte y decile que a ` +
+        `las ${retoma} alguien del local se lo toma. No cargues el pedido ni pases el alias para eso.`,
+    );
+  } else if (!sePuedenTomarPedidos(settings, now)) {
     const retoma = proximaHoraDePedidos(settings, now);
     parts.push(
       `AHORA NO SE TOMAN PEDIDOS. Se vuelven a tomar a las ${retoma} (hasta las ` +

@@ -44,6 +44,11 @@ import {
   horaFueraDeDegustacion,
 } from '../policies/box-degustacion.js';
 import { nombreUsable, telefonoUsable } from '../policies/nombres.js';
+import {
+  comprometeLaManana,
+  esDeNavidad,
+  ventaNocturnaNavidadActiva,
+} from '../policies/venta-nocturna-navidad.js';
 import { llegoComprobante } from '../policies/comprobantes.js';
 import { localMinutes, localToday } from '../store/db.js';
 import { renderQuickReply } from './persona.js';
@@ -792,7 +797,56 @@ export async function executeTool(
           porque no hay nada que producir a la mañana siguiente.
         */
         // Registrar no es confirmar: ver `forzado` en ToolContext.
-        if (!ctx.forzado && !sePuedenTomarPedidos(settings)) {
+        /*
+          SALVO NAVIDAD, HASTA EL 23 A LA NOCHE. Ver policies/venta-nocturna-navidad.ts.
+          Lo de Navidad se toma y se cobra de noche; lo que es para la mañana
+          siguiente antes de las 11 lo confirma el local.
+        */
+        const fueraDeFranja = !ctx.forzado && !sePuedenTomarPedidos(settings);
+        let nocheDeNavidad = false;
+        if (fueraDeFranja && ventaNocturnaNavidadActiva()) {
+          const delCatalogo = await repos.products.list();
+          const crudos = (Array.isArray(input.items) ? input.items : []) as Array<
+            Record<string, unknown>
+          >;
+          nocheDeNavidad = crudos.some((it) => {
+            const id = typeof it.producto_id === 'string' ? it.producto_id : null;
+            const nombre = normalizarNombre(String(it.descripcion ?? ''));
+            return esDeNavidad(
+              delCatalogo.find((p) => p.id === id) ??
+                delCatalogo.find((p) => normalizarNombre(p.name) === nombre),
+            );
+          });
+          const fecha = typeof input.fecha_retiro === 'string' ? input.fecha_retiro : null;
+          const hora = typeof input.hora_retiro === 'string' ? input.hora_retiro : null;
+          if (nocheDeNavidad && comprometeLaManana(fecha, hora)) {
+            ctx.effects.escalate = {
+              reason: 'navidad_de_noche_para_la_manana',
+              summary:
+                `De noche encargó algo de Navidad para ${fecha ?? 'sin fecha'} ` +
+                `${hora ?? 'sin hora'}, antes de las 11 de la mañana. Confirmale vos si ` +
+                'llegan; el bot no lo cargó ni cobró.',
+              soloAvisar: true,
+            };
+            log('info', `Navidad de noche para la mañana, derivado (${ctx.conversation.id})`);
+            return {
+              ok: true,
+              data: {
+                pendiente_de_validacion: true,
+                instruccion:
+                  'Es de noche y lo quiere para mañana antes de las 11 (o no dijo la hora). Eso ' +
+                  'no lo confirmás vos: no cargues el pedido, no pases el alias y no vuelvas a ' +
+                  'llamar esta herramienta. Decile que a la mañana el local le confirma si llega ' +
+                  'para esa hora, y que si le sirve desde las 11 en adelante se lo tomás ahora ' +
+                  'mismo. Ya avisé al local.',
+              },
+            };
+          }
+          if (nocheDeNavidad) {
+            log('info', `Pedido de Navidad tomado de noche (${ctx.conversation.id})`);
+          }
+        }
+        if (fueraDeFranja && !nocheDeNavidad) {
           const retoma = proximaHoraDePedidos(settings);
           return {
             ok: false,
