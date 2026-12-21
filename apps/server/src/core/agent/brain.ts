@@ -763,9 +763,14 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
         el bot les contestó "no tenemos un box interactivo" con una lista de otros
         box. Pedido de Agus: que conteste el Box Papá Noel y mande la foto.
       */
-      const preguntaInteractivo = history
-        .slice(-4)
-        .some((m) => m.direction === 'in' && /interactiv/i.test(m.text ?? ''));
+      // Solo mientras todavía no se le contestó con el Box Papá Noel: si ya se le
+      // contestó y la charla siguió (pasa los datos), no hay que volver a empezar.
+      const yaSeLeDijoPapaNoel = history.some(
+        (m) => m.direction === 'out' && /pap[aá] noel/i.test(m.text ?? ''),
+      );
+      const preguntaInteractivo =
+        !yaSeLeDijoPapaNoel &&
+        history.slice(-4).some((m) => m.direction === 'in' && /interactiv/i.test(m.text ?? ''));
       const mandoFotoPapaNoel = (toolContext.effects.photos ?? []).some((p) =>
         /pap[aá] noel/i.test(p.alt ?? ''),
       );
