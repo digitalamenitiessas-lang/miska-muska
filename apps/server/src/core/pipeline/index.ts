@@ -64,7 +64,13 @@ import {
 import { motivoDeLaPromesa, prometeConsultar } from '../policies/promesas.js';
 import { afirmaQueQuedoAnotado, motivoDeAnotadoSinPedido } from '../policies/anotado-sin-pedido.js';
 import { juntarLosGlobitos } from '../policies/globitos.js';
-import { corregirElAlias, corregirElAliasAlReves } from '../policies/alias.js';
+import {
+  corregirAliasInventado,
+  corregirElAlias,
+  corregirElAliasAlReves,
+  diceQueElTitularNoCoincide,
+  respuestaTitularNoCoincide,
+} from '../policies/alias.js';
 import {
   atribuyeAlBoxLoQueNoTiene,
   MOTIVO_BOX_INVENTADO,
@@ -1277,6 +1283,29 @@ export class Pipeline {
       cliente me conteste". Se tira esa burbuja y nada más; si era la única,
       no sale nada, que es lo que el bot quería decir.
     */
+    /*
+      "ME SALE A NOMBRE DE OTRA PERSONA" (22/12): no se contesta "es normal". Va
+      el alias y el titular correctos, que no transfiera si no coincide, y se
+      avisa al local. Reemplaza todo el turno para que no salga dos veces.
+    */
+    const titularNoCoincide =
+      !!ultimoEntrante.text &&
+      diceQueElTitularNoCoincide(ultimoEntrante.text) &&
+      turn.bubbles.some((b) => /alias|titular|transfer|nombre|cuenta/i.test(b));
+    if (titularNoCoincide) {
+      log('warn', `DICE QUE EL TITULAR NO COINCIDE (${conversationId}): se avisa al local.`);
+      turn.bubbles = [
+        respuestaTitularNoCoincide(
+          {
+            aliasPedidos: settings.transferAlias,
+            titularPedidos: settings.transferHolder,
+            aliasCursos: settings.transferAliasCursos,
+            titularCursos: settings.transferHolderCursos,
+          },
+          history.slice(-8).map((m) => m.text ?? '').join(' '),
+        ),
+      ];
+    }
     const contents: OutboundContent[] = turn.bubbles
       .filter((text) => {
         if (!esNotaParaSiMismo(text)) return true;
@@ -1525,6 +1554,39 @@ export class Pipeline {
         motivoGuarda =
           '[alias] El bot iba a mandar el alias de CURSOS en una venta de pastelería y se lo ' +
           'corregí al de pedidos. Fijate que la transferencia haya entrado en la cuenta buena.';
+      }
+
+      /*
+        UN ALIAS QUE NO EXISTE ("miskamuska", 22/12) Y LA CLIENTA QUE AVISA QUE
+        LE SALE OTRO NOMBRE. Ver `corregirAliasInventado` en policies/alias.ts.
+      */
+      const cuentas = {
+        aliasPedidos: settings.transferAlias,
+        titularPedidos: settings.transferHolder,
+        aliasCursos: settings.transferAliasCursos,
+        titularCursos: settings.transferHolderCursos,
+      };
+      const contextoAlias = history
+        .slice(-8)
+        .map((m) => m.text ?? '')
+        .join(' ');
+      const inventado = corregirAliasInventado(contenido.text, cuentas, contextoAlias);
+      if (inventado.inventado) {
+        log(
+          'warn',
+          `ALIAS INVENTADO (${conversationId}): "${inventado.inventado}", va el que corresponde.`,
+        );
+        contenido.text = inventado.texto;
+        alertaDeGuarda = true;
+        motivoGuarda =
+          `[alias] El bot iba a mandar un alias que no es nuestro ("${inventado.inventado}") y se ` +
+          'lo corregí. Fijate que la clienta no haya transferido a ese.';
+      }
+      if (titularNoCoincide) {
+        alertaDeGuarda = true;
+        motivoGuarda =
+          `[alias] La clienta dice que el alias le sale a nombre de otra persona ` +
+          `("${(ultimoEntrante.text ?? '').slice(0, 100)}"). Fijate a qué alias transfirió o va a transferir.`;
       }
 
       /*

@@ -167,3 +167,76 @@ export function corregirElAliasAlReves(
 
   return { texto: `${derecho.trimEnd()}${bloque}`, corregido: true };
 }
+
+/*
+  UN ALIAS QUE NO EXISTE (22/12).
+
+  "Para confirmarlo te paso el alias: miskamuska / Titular: Mathias Exequiel
+  Lovey". El alias de pedidos es miskapedidos; "miskamuska" no es nuestro y la
+  clienta transfirió a una cuenta de otra persona. Cuando avisó "me sale a
+  nombre de otra persona", el bot le dijo que era normal.
+
+  El alias es un dato fijo: cualquier palabra pegada que empiece con "miska" y
+  no sea una de las dos cuentas es un alias inventado (las direcciones web
+  —miskamuska.com.ar, @miskamuska— no cuentan). También lo que va justo después
+  de "alias:". Se reemplaza por el que corresponde, con su titular.
+*/
+const PALABRA_MISKA = /(?<![\w./@-])miska[a-z0-9][a-z0-9._-]*(?![\w@-]|\.[a-z])/gi;
+const DESPUES_DE_ALIAS = /\balias(?:\s+es)?\s*:\s*\n?\s*([a-z0-9][a-z0-9._-]{3,})/gi;
+
+export function corregirAliasInventado(
+  texto: string,
+  cuentas: Cuentas,
+  contexto = '',
+): { texto: string; inventado: string | null } {
+  const validos = [cuentas.aliasPedidos, cuentas.aliasCursos]
+    .map((a) => a?.trim().toLowerCase())
+    .filter(Boolean) as string[];
+  if (!cuentas.aliasPedidos?.trim()) return { texto, inventado: null };
+  const deCursos = hablaDeCursos(texto) || hablaDeCursos(contexto);
+  const bueno = (deCursos && cuentas.aliasCursos?.trim()) || cuentas.aliasPedidos.trim();
+  const titularBueno = (deCursos && cuentas.titularCursos?.trim()) || cuentas.titularPedidos?.trim();
+  let inventado: string | null = null;
+  const cambiar = (tok: string): string => {
+    const limpio = tok.replace(/[._-]+$/, '');
+    if (/^(alias|cvu|cbu|titular|nombre|transferencia)$/i.test(limpio)) return tok;
+    if (/\.(com|ar|net|org)\b/i.test(limpio)) return tok; // una dirección web
+    if (validos.includes(limpio.toLowerCase())) return tok;
+    inventado ??= limpio;
+    return bueno + tok.slice(limpio.length);
+  };
+  let salida = texto.replace(PALABRA_MISKA, (m) => cambiar(m));
+  salida = salida.replace(DESPUES_DE_ALIAS, (todo, tok: string) =>
+    todo.slice(0, todo.length - tok.length) + cambiar(tok),
+  );
+  if (!inventado) return { texto, inventado: null };
+  // El titular que vaya con el alias bueno.
+  if (titularBueno) {
+    const otro = deCursos ? cuentas.titularPedidos?.trim() : cuentas.titularCursos?.trim();
+    if (otro) salida = salida.replace(new RegExp(otro.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), titularBueno);
+  }
+  return { texto: salida, inventado };
+}
+
+/*
+  "ME SALE A NOMBRE DE OTRA PERSONA". Eso no se contesta con "es normal": el bot
+  no ve qué nombre le aparece. Se le repite el alias y el titular correctos, se
+  le pide que no transfiera si no coincide, y se avisa al local.
+*/
+const NOMBRE_NO_COINCIDE =
+  /\b(a nombre de otr[ao]|otro nombre|otra persona|otro titular|nombre distinto|distinto nombre|nombre diferente|diferente nombre|no (?:me )?coincide|no es el mismo nombre|me sale (?:a nombre de )?(?:otr|un tal))/i;
+
+export function diceQueElTitularNoCoincide(textoDelCliente: string): boolean {
+  return NOMBRE_NO_COINCIDE.test(textoDelCliente);
+}
+
+export function respuestaTitularNoCoincide(cuentas: Cuentas, contexto = ''): string {
+  const deCursos = hablaDeCursos(contexto);
+  const alias = (deCursos && cuentas.aliasCursos?.trim()) || cuentas.aliasPedidos.trim();
+  const titular = (deCursos && cuentas.titularCursos?.trim()) || cuentas.titularPedidos?.trim();
+  return (
+    `El alias correcto es ${alias}` +
+    (titular ? ` y te tiene que salir a nombre de ${titular}` : '') +
+    '. Si te sale otro nombre, no transfieras todavía: ya lo chequea una persona del local y te escribe 🙏'
+  );
+}
