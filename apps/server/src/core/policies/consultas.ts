@@ -110,7 +110,8 @@ export function esNotaParaSiMismo(texto: string): boolean {
     return true;
   }
   if (/\bpasame el mensaje que (mando|te mando|escribio|mandaron)\b/.test(t)) return true;
-  const m = t.match(/\besperando (?:a )?que ([a-z]+) (?:me |nos |le )?(diga|pase|conteste|cuente|mande|confirme|elija|responda|escriba)\b/);
+  // "Entendido. Espero a que Isabella me pase los datos" (22/12): también "espero a que".
+  const m = t.match(/\b(?:esperando|espero|aguardo) (?:a )?que ([a-z]+) (?:me |nos |le )?(diga|pase|conteste|cuente|mande|confirme|elija|responda|escriba)\b/);
   return Boolean(m && !['me', 'te', 'nos', 'vos', 'usted', 'lo', 'la', 'le'].includes(m[1]));
 }
 

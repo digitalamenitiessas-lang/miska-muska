@@ -510,7 +510,29 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
     }
 
     if (!toolCalls.length) {
-      const text = choice.message.content?.trim() ?? '';
+      let text = choice.message.content?.trim() ?? '';
+      /*
+        UNA RESPUESTA CORTADA NO SALE CORTADA.
+
+        El 22/12 a las 08:09 a una clienta le llegó "Mañana (miércoles 23)
+        podés pasar a re", y nada más: el modelo se quedó sin tokens a mitad de
+        la frase. El reintento de abajo solo miraba las respuestas vacías, y
+        esta traía algo de texto. Ahora se pide de nuevo con el doble de margen;
+        si vuelve a cortarse, se manda hasta la última frase completa.
+      */
+      if (choice.finish_reason === 'length' && text) {
+        if (!vacioReintentado && round < MAX_TOOL_ROUNDS - 1) {
+          vacioReintentado = true;
+          maxTokens = MAX_TOKENS * 2;
+          log('warn', `RESPUESTA CORTADA, SE PIDE DE NUEVO (${toolContext.conversation.id}).`);
+          continue;
+        }
+        const fin = Math.max(
+          ...['.', '!', '?', '\n'].map((c) => text.lastIndexOf(c)),
+        );
+        text = fin > 0 ? text.slice(0, fin + 1).trim() : '';
+        log('warn', `RESPUESTA CORTADA DOS VECES, SE RECORTA (${toolContext.conversation.id}).`);
+      }
       // Embudo único del texto que escribe el modelo. No se engancha en
       // `egress.deliver()` porque por ahí también pasa lo que tipea una persona
       // del local, y corregirle la escritura a un operador sería un bug.
@@ -750,6 +772,42 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
             'digas que ya lo armamos ni que demora unos minutos. Decí que quedó encargado ' +
             'para ese día (con la hora o franja si la hay)',
         );
+      }
+      /*
+        NO LE CAMBIA EL DÍA A UN PEDIDO CARGADO.
+
+        El 22/12 a Rochi, con el Box Popurrí Navideño cargado para ese mismo
+        día (lo había pedido así, y el local se lo confirmó), el bot le dijo
+        "el Box Popurrí Navideño para el 23 de diciembre se retira entre las 14
+        y las 21 hs": leyó "box navideño" y puso el 23. Si el pedido tiene
+        fecha y el mensaje nombra el 23 o el 24 sin que la clienta los haya
+        nombrado, se rehace con la fecha del pedido.
+      */
+      if (pedidoDelTurno?.deliveryDate) {
+        const loQueDijoElla = history
+          .filter((m) => m.direction === 'in')
+          .slice(-6)
+          .map((m) => m.text ?? '')
+          .join('\n');
+        for (const dia of ['23', '24']) {
+          const nombraDia = new RegExp(
+            `\\b${dia}\\s*(\\/\\s*12|de diciembre)|(mi[eé]rcoles|jueves) ${dia}\\b`,
+            'i',
+          );
+          if (
+            !pedidoDelTurno.deliveryDate.endsWith(`-12-${dia}`) &&
+            nombraDia.test(textoFinal) &&
+            !new RegExp(`\\b${dia}\\b`).test(loQueDijoElla)
+          ) {
+            problemas.push(
+              `su pedido está cargado para el ${fechaLegible(pedidoDelTurno.deliveryDate)}` +
+                `${pedidoDelTurno.deliveryTime ? ` (${pedidoDelTurno.deliveryTime})` : ''}, y le ` +
+                `nombraste el ${dia} de diciembre sin que ella lo pidiera. No le cambies el día: ` +
+                'hablale del día de su pedido',
+            );
+            break;
+          }
+        }
       }
       const fechas = fechasMal(textoFinal, hoy);
       if (fechas.length) {

@@ -100,6 +100,16 @@ export function horaFueraDeFranja(hora: string | null | undefined): boolean {
  * a las 9" en otra línea no tiene que ver con el retiro del box.
  */
 export function mensajeConHorarioMal23(texto: string): boolean {
+  /*
+    "Se retira el miércoles 23 o el jueves 24 de diciembre, de 14 a 21 hs"
+    (21/12 a la noche): una sola franja para los dos días siempre está mal en
+    uno de los dos. Solo pasa si la franja cae dentro de las dos (14 a 16).
+  */
+  for (const o of texto.split(/\n+|(?<=[.!?])\s+/)) {
+    if (!LOS_DOS_DIAS.test(o)) continue;
+    const horas = horasNombradas(o.replace(/\b2[34]\s*(\/\s*12|de diciembre)/gi, ''));
+    if (horas.some((h) => h < DESDE || h > HASTA_24)) return true;
+  }
   for (const entera of oracionesDel23(texto)) {
     // El Box Papá Noel tiene otro horario (desde el 15/12, desde las 12): su tramo no cuenta.
     // Lo que dice del 24 tiene su propio horario (11 a 16): no cuenta acá.
@@ -117,7 +127,12 @@ export function mensajeConHorarioMal23(texto: string): boolean {
     }
   }
   for (const entera of oracionesDel24(texto)) {
+    if (LOS_DOS_DIAS.test(entera)) continue;
     const oracion = entera.replace(/\b(el |mi[eé]rcoles )?23\b[^.\n]*/gi, '');
+    // "desde las 16 en adelante": el 24 a las 16 se cierra.
+    if (/en adelante/i.test(oracion) && horasNombradas(oracion).some((h) => h >= HASTA_24)) {
+      return true;
+    }
     if (
       horasNombradas(oracion.replace(/\b24\s*(\/\s*12|de diciembre)/gi, '')).some(
         (h) => h < DESDE_24 || h > HASTA_24,
@@ -128,6 +143,9 @@ export function mensajeConHorarioMal23(texto: string): boolean {
   }
   return false;
 }
+
+/** "el 23 o el 24", "miércoles 23 y jueves 24": los dos días en la misma frase, sin horas en el medio. */
+const LOS_DOS_DIAS = /\b23\b[^\d.\n]{0,30}\b24\b/i;
 
 const DEL_24 = /\b24\s*(\/\s*12|de diciembre)|jueves 24/i;
 
@@ -143,22 +161,55 @@ function oracionesDel23(texto: string): string[] {
 
 /** El último recurso: en la oración del 23, la hora equivocada pasa a ser la franja. */
 export function corregirHorario23(texto: string): string {
+  const RANGO =
+    /\b(a las|desde las|tipo|entre las|de)\s+\d{1,2}(?:[:.]\d{2})?\s*(?:hs|hrs|h|horas)?(?:\s*(?:a|y|hasta)\s*(?:las\s+)?\d{1,2}(?:[:.]\d{2})?\s*(?:hs|hrs|h|horas)?)?(\s*en adelante)?/gi;
+  // Lo que se reemplaza conserva el espacio de atrás, y dos franjas iguales seguidas quedan en una.
+  const franja = (m: string, nueva: string) => nueva + (/\s$/.test(m) ? ' ' : '');
+  const sinRepetir = (l: string) =>
+    l.replace(/(de (?:11 a 16|14 a 21) hs)(?:\s*(?:y|,|o)\s*\1)+/g, '$1');
+  const fix24 = (l: string) =>
+    sinRepetir(
+      l.replace(RANGO, (m) =>
+        horasNombradas(m).some((h) => h < DESDE_24 || h > HASTA_24) ||
+        (/en adelante/i.test(m) && horasNombradas(m).some((h) => h >= HASTA_24))
+          ? franja(m, 'de 11 a 16 hs')
+          : m,
+      ),
+    );
   return texto
     .split(/(\n+)/)
     .map((linea) => {
+      if (LOS_DOS_DIAS.test(linea)) {
+        const horas = horasNombradas(linea.replace(/\b2[34]\s*(\/\s*12|de diciembre)/gi, ''));
+        if (!horas.some((h) => h < DESDE || h > HASTA_24)) return linea;
+        let ya = false;
+        return linea.replace(RANGO, (m, _a, _b, offset: number, todo: string) => {
+          if (ya) return '';
+          ya = true;
+          const coma = todo.slice(0, offset).trimEnd().endsWith(',') ? '' : ', ';
+          return coma + franja(m, 'el 23 de 14 a 21 hs y el 24 de 11 a 16 hs');
+        });
+      }
       if (DEL_24.test(linea) && !/\b23\s*(\/\s*12|de diciembre)|mi[eé]rcoles 23/i.test(linea)) {
-        return linea.replace(
-          /\b(a las|desde las|tipo|entre las|de)\s+\d{1,2}(?:[:.]\d{2})?\s*(?:hs|hrs|h|horas)?(?:\s*(?:a|y|hasta)\s*(?:las\s+)?\d{1,2}(?:[:.]\d{2})?\s*(?:hs|hrs|h|horas)?)?/gi,
-          (m) => (horasNombradas(m).some((h) => h < DESDE_24 || h > HASTA_24) ? 'de 11 a 16 hs' : m),
+        return sinRepetir(
+          linea.replace(RANGO, (m) =>
+            horasNombradas(m).some((h) => h < DESDE_24 || h > HASTA_24) ||
+            (/en adelante/i.test(m) && horasNombradas(m).some((h) => h >= HASTA_24))
+              ? franja(m, 'de 11 a 16 hs')
+              : m,
+          ),
         );
       }
       if (!/\b23\s*(\/\s*12|de diciembre)|mi[eé]rcoles 23/i.test(linea)) return linea;
-      return linea
+      // Solo el tramo del 23: lo que viene después del 24 tiene su propia franja.
+      const corte = linea.search(/\b(el |jueves )?24\b/i);
+      const tramo23 = corte > 0 ? linea.slice(0, corte) : linea;
+      const resto = corte > 0 ? linea.slice(corte) : '';
+      return sinRepetir(tramo23
         .replace(/\b(por|a) la mañana\b|\bde mañana\b|\bal mediod[ií]a\b/gi, 'de 14 a 21 hs')
-        .replace(
-          /\b(a las|desde las|tipo|entre las|de)\s+\d{1,2}(?:[:.]\d{2})?\s*(?:hs|hrs|h|horas)?(?:\s*(?:a|y|hasta)\s*(?:las\s+)?\d{1,2}(?:[:.]\d{2})?\s*(?:hs|hrs|h|horas)?)?/gi,
-          (m) => (horasNombradas(m).some((h) => h < DESDE || h > HASTA) ? 'de 14 a 21 hs' : m),
-        );
+        .replace(RANGO, (m) =>
+          horasNombradas(m).some((h) => h < DESDE || h > HASTA) ? franja(m, 'de 14 a 21 hs') : m,
+        ) + fix24(resto));
     })
     .join('');
 }

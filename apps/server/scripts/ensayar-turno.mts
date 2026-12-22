@@ -87,7 +87,7 @@ const contact = {
   firstSeenAt: ahora, lastSeenAt: ahora,
 } as unknown as Contact;
 
-const CASOS: Array<{ nombre: string; charla: Array<['in' | 'out' | 'local', string]> }> = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+const CASOS: Array<{ nombre: string; charla: Array<['in' | 'out' | 'local', string]>; pedido?: any }> = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 
 const [settingsReales, products, quickReplies, activeCampaigns, courses] = await Promise.all([
   repos.settings.read(), repos.products.list(), repos.quickReplies.list(),
@@ -102,12 +102,25 @@ const settings = process.env.NOCHE ? { ...conModelo, pedidosDesde: '03:00', pedi
 if (process.env.MODELO) console.log(`  modelo: ${settings.model}`);
 const campaigns = await Promise.all(activeCampaigns.map(async (campaign) => ({ campaign, skus: await repos.campaigns.skus(campaign.id) })));
 
+// "pedido" en el caso: un pedido ya cargado en la charla ({producto, fecha, hora, modalidad, pagado}).
+const pedidoDeEnsayo = (p: any) => {
+  const prod = products.find((x) => x.name.toLowerCase().includes(String(p.producto).toLowerCase()));
+  return {
+    id: 'o_ensayo', number: 9999, conversationId: 'conv_ensayo', contactId: contact.id, customerName: 'Cliente de prueba',
+    customerDni: null, customerPhone: null, items: [{ productId: prod?.id ?? null, description: prod?.name ?? p.producto, quantity: 1, unitPrice: prod?.price ?? 0 }],
+    total: prod?.price ?? 0, paid: p.pagado ?? 0, status: 'pendiente', paidAt: null, billedAt: null,
+    deliveryMode: p.modalidad ?? 'retira-local', deliveryDate: p.fecha, deliveryTime: p.hora ?? null, address: null,
+    recipientName: null, dedication: null, notes: null, campaignId: null, campaignSkuId: null, createdBy: 'bot',
+    createdAt: ahora, updatedAt: ahora,
+  } as any;
+};
+
 for (const caso of CASOS) {
   const history = caso.charla.map(([d, t], i) => msg(d, t, i));
   const toolContext = { repos, conversation, contact, settings, effects: {} as any };
   const turn = await runTurn({
     settings, history, toolContext,
-    dailyContext: { settings, products, campaigns, quickReplies, contact, outsideHours: isOutsideBusinessHours(settings), openOrders: [], pendingReview: null, courses },
+    dailyContext: { settings, products, campaigns, quickReplies, contact, outsideHours: isOutsideBusinessHours(settings), openOrders: caso.pedido ? [pedidoDeEnsayo(caso.pedido)] : [], pendingReview: null, courses },
   });
   console.log(`\n===== ${caso.nombre}  (US$${turn.costUsd.toFixed(3)})`);
   console.log('  último del cliente:', caso.charla.at(-1)![1]);
