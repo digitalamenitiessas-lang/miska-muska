@@ -144,6 +144,8 @@ export function agotadosConPrecio(text: string, products: Product[]): string[] {
 export interface PrecioMal extends PrecioDicho {
   /** El número tal como lo escribió el bot, "$5.000". */
   escrito: string;
+  /** El renglón donde está, cuando el nombre escrito no alcanza para encontrarlo. */
+  linea?: number;
 }
 
 const limpio = (s: string): string => normalizar(s).replace(/\s+/g, ' ').trim();
@@ -190,7 +192,7 @@ export function preciosMalEnLista(text: string, products: Product[]): PrecioMal[
   const nombres = [...catalogo.keys()].sort((a, b) => b.length - a.length);
   const mal: PrecioMal[] = [];
 
-  const revisar = (nombre: string, escrito: string) => {
+  const revisar = (nombre: string, escrito: string, linea?: number) => {
     const candidatos = catalogo.get(nombre);
     if (!candidatos) return;
     const dijo = Number(escrito.replace(/[^0-9]/g, ''));
@@ -199,15 +201,38 @@ export function preciosMalEnLista(text: string, products: Product[]): PrecioMal[
       return;
     }
     const p = candidatos[0];
-    mal.push({ producto: p.name, dijo, catalogo: p.price, escrito: escrito.trim() });
+    mal.push({ producto: p.name, dijo, catalogo: p.price, escrito: escrito.trim(), linea });
   };
 
-  for (const crudo of text.split('\n')) {
+  /*
+    LA SECCIÓN SIN TACC (22/12). En una carta, debajo de un título "Sin TACC",
+    el bot escribe "Cookie red velvet — $4.500" sin repetir "sin TACC" en cada
+    renglón. Ese nombre es el de la cookie común, así que el precio de la común
+    pasaba como bueno, y la sin TACC sale $6.200. Adentro de esa sección cada
+    renglón se compara con la versión sin TACC; si no hay versión sin TACC de
+    ese producto, no se mira (no hay con qué comparar).
+  */
+  let enSinTacc = false;
+  const renglones = text.split('\n');
+  for (const [i, crudo] of renglones.entries()) {
+    const tieneprecio = PRECIO.test(crudo);
+    if (!tieneprecio) {
+      // Un título o un renglón vacío abre o cierra la sección.
+      // "Y las normales (no sin TACC):" es el título de las comunes.
+      const t = limpio(crudo);
+      enSinTacc =
+        /\bsin tacc\b/.test(t) && !/\b(no sin tacc|normal(es)?|comun(es)?|con tacc)\b/.test(t);
+    }
     // 1) El renglón es nombre + precio y nada más (viñetas y emojis aparte).
     const linea = crudo.replace(/^[^\p{L}\p{N}]+/u, '').replace(/\*/g, '').trim();
     const m = linea.match(
       /^(.*?)\s*[:\-–—]?\s*(\$\s?[0-9][0-9.,]*)[\s\p{Extended_Pictographic}️]*$/u,
     );
+    if (m && enSinTacc && !/\bsin tacc\b/.test(limpio(m[1]))) {
+      const sinTacc = `${limpio(m[1])} sin tacc`;
+      if (catalogo.has(sinTacc)) revisar(sinTacc, m[2], i);
+      continue;
+    }
     if (m && catalogo.has(limpio(m[1]))) {
       revisar(limpio(m[1]), m[2]);
       continue;
@@ -262,7 +287,10 @@ export function corregirPreciosMal(text: string, mal: PrecioMal[]): string {
   for (const error of mal) {
     const nombre = limpio(error.producto);
     const bien = `$${error.catalogo.toLocaleString('es-AR')}`;
-    const i = lineas.findIndex((l) => limpio(l).includes(nombre) && l.includes(error.escrito));
+    const i =
+      error.linea !== undefined && lineas[error.linea]?.includes(error.escrito)
+        ? error.linea
+        : lineas.findIndex((l) => limpio(l).includes(nombre) && l.includes(error.escrito));
     if (i >= 0) lineas[i] = lineas[i].replace(error.escrito, bien);
   }
   return lineas.join('\n');
