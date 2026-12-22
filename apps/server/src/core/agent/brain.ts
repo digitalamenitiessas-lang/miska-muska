@@ -42,6 +42,11 @@ import {
   hablaSoloDeDegustacion,
   mensajeConDegustacionMal,
 } from '../policies/box-degustacion.js';
+import {
+  ofreceEnvioDeNavidad,
+  RESPUESTA_NAVIDAD_SIN_CADETE,
+  sacarEnvioDeNavidad,
+} from '../policies/envio-navidad.js';
 import { pareceUnaPregunta } from '../policies/preguntas.js';
 import { aliasDeCursos, necesitaLasOcasionales } from '../policies/rules.js';
 import { corregirDatosDePago, datosDePagoMal } from '../policies/pagos.js';
@@ -376,6 +381,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
   let precioRehecho = false;
   let horario23Rehecho = false;
   let degustacionRehecho = false;
+  let envioNavidadRehecho = false;
   let pagoRehecho = false;
   let revisionRehecha = false;
   /** Lo mismo para el alias pasado sin un pedido cargado. */
@@ -644,6 +650,54 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       if (horario23Mal) {
         log('warn', `HORARIO DEL 23 MAL OTRA VEZ, SE CORRIGE A 14 A 21 (${toolContext.conversation.id}).`);
         turn.bubbles = turn.bubbles.map(corregirHorario23);
+      }
+      /*
+        LO DE NAVIDAD NO LO LLEVA NUESTRO CADETE (Sofi, 22/12): se retira en el
+        local o lo busca un Uber que manda el cliente, con su nombre y apellido
+        y sabiendo qué retira. Si el mensaje ofrece llevarlo nosotros o habla
+        del costo del envío a la zona, se rehace una vez; si vuelve, se sacan
+        esas oraciones y va la frase del local. Ver policies/envio-navidad.ts.
+      */
+      const contextoEnvio = [
+        ...history.slice(-6).map((m) => m.text ?? ''),
+        ...pedidosDelTurno.flatMap((o) => o?.items.map((i) => i.description) ?? []),
+      ].join('\n');
+      const envioNavidad = ofreceEnvioDeNavidad(turn.bubbles.join('\n'), contextoEnvio);
+      if (envioNavidad && !envioNavidadRehecho && round < MAX_TOOL_ROUNDS - 1) {
+        envioNavidadRehecho = true;
+        log('warn', `ENVÍO CON CADETE PARA ALGO DE NAVIDAD ("${envioNavidad.slice(0, 80)}"), SE REHACE (${toolContext.conversation.id}).`);
+        messages.push({ role: 'assistant', content: text });
+        messages.push({
+          role: 'user',
+          content:
+            '[nota del sistema] Ese mensaje NO se mandó: ofrecía llevarlo nosotros o hablaba del ' +
+            `costo del envío ("${envioNavidad.slice(0, 120)}"). Lo de Navidad (box navideños, Box ` +
+            'Degustación, Box Papá Noel, Box cookies, pan dulces y budines rellenos) NO tiene envío ' +
+            'con cadete nuestro: no tenemos cadetería propia para eso. Las opciones son retirarlo en ' +
+            'el local (Marcos Paz 473) o que mande un Uber a buscarlo, y quien retire tiene que venir ' +
+            'sí o sí con el nombre y apellido de quien encargó y saber qué retira. No hables de costo ' +
+            'de envío ni de zona, y no digas "hacemos envíos". Escribilo de nuevo con eso, siguiendo ' +
+            'con lo que venías (precio, datos, alias). Si en la charla también hay un desayuno, el ' +
+            'desayuno sí puede ir con nuestro cadete. Para el cliente es tu primer mensaje: no pidas ' +
+            'disculpas ni menciones esta nota.',
+        });
+        continue;
+      }
+      if (envioNavidad) {
+        log('warn', `ENVÍO DE NAVIDAD OTRA VEZ, SE SACA DEL MENSAJE (${toolContext.conversation.id}).`);
+        const todo = `${turn.bubbles.join('\n')}\n${contextoEnvio}`;
+        let yaDicho = false;
+        turn.bubbles = turn.bubbles
+          .map((b) => {
+            if (!ofreceEnvioDeNavidad(b, todo)) return b;
+            const limpio = sacarEnvioDeNavidad(b, todo);
+            if (!yaDicho) {
+              yaDicho = true;
+              return limpio;
+            }
+            return limpio.replace(RESPUESTA_NAVIDAD_SIN_CADETE, '').trim();
+          })
+          .filter(Boolean);
       }
       /*
         EL BOX DEGUSTACIÓN: SOLO EL 23 O EL 24, DE 11 A 16 HS (local, 18/12).

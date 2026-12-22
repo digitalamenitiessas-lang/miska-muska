@@ -32,7 +32,7 @@
 */
 
 /** Sin tildes y con los espacios planchados, que es como se compara. */
-function plano(texto: string): string {
+export function plano(texto: string): string {
   return texto
     .toLowerCase()
     .normalize('NFD')
@@ -47,7 +47,7 @@ function plano(texto: string): string {
   Las formas con "llevamos" están en los dos órdenes a propósito —"nosotros lo
   llevamos" y "lo llevamos nosotros"—, que es exactamente lo que se escapó.
 */
-const OFRECE_EL_CADETE = [
+export const OFRECE_EL_CADETE = [
   /\bnuestro cadete\b/,
   /\bcadete propio\b/,
   /\bcon (?:el |un |nuestro )?cadete\b/,
@@ -77,7 +77,7 @@ const ES_DESAYUNO_O_BOX =
   Uber por sobre el cadete, o hablando del cadete DEL CLIENTE, que no es el
   nuestro y se puede aceptar sin problema.
 */
-const NO_ES_UNA_OFERTA = [
+export const NO_ES_UNA_OFERTA = [
   /\bsin cadete\b/,
   /\bno hay cadete\b/,
   /\bno tenemos cadete/,

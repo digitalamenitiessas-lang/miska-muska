@@ -359,7 +359,8 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
           'un box de regalo va por acá.\n' +
           '· retira-local: pasa a buscarlo por el local.\n' +
           '· cadete-miska: lo llevamos nosotros. SOLO desayunos y boxes de regalo, y solo si el ' +
-          'cliente no prefiere mandar un Uber. Las tortas y tartas NUNCA van por acá.',
+          'cliente no prefiere mandar un Uber. Las tortas y tartas NUNCA van por acá, y lo de ' +
+          'Navidad (box navideños, Degustación, Papá Noel, pan dulces, budines rellenos) TAMPOCO.',
       },
       fecha_retiro: { type: 'string', description: 'AAAA-MM-DD.' },
       hora_retiro: { type: 'string', description: 'Franja horaria libre, ej. "16:00 a 17:00".' },
@@ -1141,13 +1142,14 @@ export async function executeTool(
         };
 
         /*
-          El 23/12 los box navideños se retiran de 14 a 21 y no hay otro horario.
+          El 23/12 los box navideños se retiran de 14 a 21 y no hay otro horario
+          (también si los busca un Uber: retira en el local igual).
           Si la clienta pidió "a la mañana" o "a las 10", el pedido no se anota
           así: se anota la franja y se le avisa al modelo, que si no se lo
           confirma tal cual. Ver policies/retiro-navidad.ts.
         */
         if (
-          modalidad === 'retira-local' &&
+          modalidad !== 'cadete-miska' &&
           !ctx.excepcionHorario23 &&
           esEl23(draft.deliveryDate) &&
           horaFueraDeFranja(draft.deliveryTime) &&
@@ -1170,7 +1172,7 @@ export async function executeTool(
           del 24 sin hora se anota con la franja del día.
         */
         const llevaBoxNavideno = items.some((i) => esBoxDel23(productsById.get(i.productId ?? '')));
-        if (modalidad === 'retira-local' && llevaBoxNavideno && esEl24(draft.deliveryDate)) {
+        if (modalidad !== 'cadete-miska' && llevaBoxNavideno && esEl24(draft.deliveryDate)) {
           if (horaFueraDeFranja24(draft.deliveryTime)) {
             log('warn', `HORARIO DEL 24 FUERA DE FRANJA: "${draft.deliveryTime}" → ${FRANJA_24}`);
             ctx.effects.avisoHorario =
@@ -1184,7 +1186,7 @@ export async function executeTool(
           }
         }
         if (
-          modalidad === 'retira-local' &&
+          modalidad !== 'cadete-miska' &&
           llevaBoxNavideno &&
           esEl23(draft.deliveryDate) &&
           !draft.deliveryTime
@@ -1209,16 +1211,28 @@ export async function executeTool(
                 'Preguntale si lo quiere para el 23 o para el 24, y volvé a cargarlo con esa fecha.',
             };
           }
-          if (!ctx.forzado && modalidad !== 'retira-local') {
-            log('warn', `BOX DEGUSTACIÓN CON ENVÍO (${modalidad}), no se carga`);
-            return {
-              ok: false,
-              error:
-                'No pude cargar el pedido: el Box Degustación se retira en el local (Marcos Paz ' +
-                '473), el 23 de 14 a 21 o el 24 de 11 a 16 hs. Si quiere envío, decile que lo ' +
-                'consultás con el local y llamá a escalar_a_humano.',
-            };
-          }
+        }
+
+        /*
+          LO DE NAVIDAD NO LO LLEVA NUESTRO CADETE (Sofi, 22/12): "no hay envíos
+          con cadetería propia porque no tenemos. Lo que sí pueden hacer es
+          mandar un Uber, pero sí o sí tienen que decir el nombre, el apellido y
+          lo que retiran". Vale para toda la categoría, la Degustación incluida
+          (antes no aceptaba ni Uber; ahora el Uber sí). Ver policies/envio-navidad.ts.
+        */
+        const navidenos = items.filter((i) => esDeNavidad(productsById.get(i.productId ?? '')));
+        if (!ctx.forzado && modalidad === 'cadete-miska' && navidenos.length) {
+          log('warn', `NAVIDAD CON NUESTRO CADETE (${ctx.conversation.id}), no se carga`);
+          return {
+            ok: false,
+            error:
+              `No pude cargar el pedido: ${navidenos.map((i) => i.description).join(', ')} es de ` +
+              'Navidad, y lo de Navidad NO tiene envío con nuestro cadete (no tenemos cadetería ' +
+              'propia para eso). Las opciones son retirarlo en el local (Marcos Paz 473) o que ' +
+              'mande un Uber a buscarlo; quien retire tiene que venir sí o sí con el nombre y ' +
+              'apellido de quien encargó y saber qué retira. Preguntale cuál de las dos prefiere ' +
+              'y cargalo con retira-local o uber-cliente. No le hables de costo de envío.',
+          };
         }
 
         // El nombre del perfil no completa el pedido, pero evita volver a pedirlo.
