@@ -45,6 +45,10 @@ import {
 import {
   ofreceEnvioDeNavidad,
   RESPUESTA_NAVIDAD_SIN_CADETE,
+  RESPUESTA_SIN_ENVIO_PROPIO,
+  contradiceLaModalidad,
+  ofreceEnvioSinAclarar,
+  sacarEnvioPropio,
   sacarEnvioDeNavidad,
 } from '../policies/envio-navidad.js';
 import { pareceUnaPregunta } from '../policies/preguntas.js';
@@ -382,6 +386,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
   let horario23Rehecho = false;
   let degustacionRehecho = false;
   let envioNavidadRehecho = false;
+  let envioPropioRehecho = false;
   let pagoRehecho = false;
   let revisionRehecha = false;
   /** Lo mismo para el alias pasado sin un pedido cargado. */
@@ -696,6 +701,61 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
               return limpio;
             }
             return limpio.replace(RESPUESTA_NAVIDAD_SIN_CADETE, '').trim();
+          })
+          .filter(Boolean);
+      }
+      /*
+        LA CHARLA DE LUCIANO OVEJERO (22/12): "Sí, hacemos envíos a Tucumán"
+        antes de saber qué quería, y "confirmamos el envío y te avisamos cuánto
+        sale" con el pedido cargado para que lo busque un Uber. Ver
+        `contradiceLaModalidad` y `ofreceEnvioSinAclarar` en policies/envio-navidad.ts.
+      */
+      const modalidades = pedidosDelTurno.map((o) => o?.deliveryMode);
+      const textoEnvio = turn.bubbles.join('\n');
+      const contradice = envioNavidad ? null : contradiceLaModalidad(textoEnvio, modalidades);
+      const sinAclarar =
+        envioNavidad || contradice ? null : ofreceEnvioSinAclarar(textoEnvio, contextoEnvio);
+      const envioMal = contradice ?? sinAclarar;
+      if (envioMal && !envioPropioRehecho && round < MAX_TOOL_ROUNDS - 1) {
+        envioPropioRehecho = true;
+        log(
+          'warn',
+          `${contradice ? 'ENVÍO QUE CONTRADICE EL PEDIDO' : 'HACEMOS ENVÍOS SIN ACLARAR'} ` +
+            `("${envioMal.slice(0, 80)}"), SE REHACE (${toolContext.conversation.id}).`,
+        );
+        messages.push({ role: 'assistant', content: text });
+        messages.push({
+          role: 'user',
+          content: contradice
+            ? '[nota del sistema] Ese mensaje NO se mandó: el pedido está cargado para que lo ' +
+              `${modalidades.includes('uber-cliente') ? 'busque un Uber que manda el cliente' : 'retire en el local'}, ` +
+              `y le hablaste de nuestro envío ("${envioMal.slice(0, 120)}"). No hay envío nuestro ` +
+              'en este pedido: no le hables de costo de envío, de zona ni de cadete. Escribilo de ' +
+              'nuevo siguiendo con lo que venías (total, alias, datos). Si es Uber, cuando esté listo ' +
+              'lo pide desde su app y se lo entregamos al chofer. Para el cliente es tu primer ' +
+              'mensaje: no pidas disculpas ni menciones esta nota.'
+            : '[nota del sistema] Ese mensaje NO se mandó: dijiste "hacemos envíos" a secas. ' +
+              'Nuestro cadete lleva SOLO desayunos y box de regalo (lo de Navidad tampoco). Para ' +
+              'todo lo demás, el cliente manda un Uber a retirarlo o pasa por el local. Si todavía ' +
+              'no sabés qué quiere, explicale eso corto y preguntale qué quiere pedir. Para el ' +
+              'cliente es tu primer mensaje: no pidas disculpas ni menciones esta nota.',
+        });
+        continue;
+      }
+      if (envioMal) {
+        log('warn', `ENVÍO PROPIO MAL OTRA VEZ, SE SACA DEL MENSAJE (${toolContext.conversation.id}).`);
+        const malas = (o: string): boolean =>
+          contradice ? !!contradiceLaModalidad(o, modalidades) : !!ofreceEnvioSinAclarar(o, contextoEnvio);
+        let yaDicho = false;
+        turn.bubbles = turn.bubbles
+          .map((b) => {
+            if (!malas(b)) return b;
+            const limpio = sacarEnvioPropio(b, malas);
+            if (!yaDicho) {
+              yaDicho = true;
+              return limpio;
+            }
+            return limpio.replace(RESPUESTA_SIN_ENVIO_PROPIO, '').trim();
           })
           .filter(Boolean);
       }
