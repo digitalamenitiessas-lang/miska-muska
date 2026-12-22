@@ -45,8 +45,13 @@ export function esBoxDel23(
   return /navid|fiestas|popurri/.test(categoria) || /navid|fiestas|popurri/.test(nombre);
 }
 
+/*
+  EL 30/12 ES COMO EL 23 (Agus, 22/12): "El 30 pueden retirar en el mismo
+  horario que el 23. Abriremos en el mismo horario". Todo lo que acá se llama
+  "del 23" vale también para el 30: los box se retiran de 14 a 21.
+*/
 export const esEl23 = (fecha: string | null | undefined): boolean =>
-  !!fecha && /-12-23$/.test(fecha.trim());
+  !!fecha && /-12-(23|30)$/.test(fecha.trim());
 
 export const esEl24 = (fecha: string | null | undefined): boolean =>
   !!fecha && /-12-24$/.test(fecha.trim());
@@ -119,7 +124,7 @@ export function mensajeConHorarioMal23(texto: string): boolean {
     const t = sinTildes(oracion);
     if (/\b(por|a) la manana\b|\bde manana\b|\bmediodia\b/.test(t)) return true;
     if (
-      horasNombradas(oracion.replace(/\b23\s*(\/\s*12|de diciembre)/gi, '')).some(
+      horasNombradas(oracion.replace(/\b(23|30)\s*(\/\s*12|de diciembre)/gi, '')).some(
         (h) => h < DESDE || h > HASTA,
       )
     ) {
@@ -156,7 +161,7 @@ function oracionesDel24(texto: string): string[] {
 function oracionesDel23(texto: string): string[] {
   return texto
     .split(/\n+|(?<=[.!?])\s+/)
-    .filter((o) => /\b23\s*(\/\s*12|de diciembre)|miercoles 23|miércoles 23/i.test(o));
+    .filter((o) => /\b(23|30)\s*(\/\s*12|de diciembre)|mi[eé]rcoles (23|30)\b/i.test(o));
 }
 
 /** El último recurso: en la oración del 23, la hora equivocada pasa a ser la franja. */
@@ -200,7 +205,7 @@ export function corregirHorario23(texto: string): string {
           ),
         );
       }
-      if (!/\b23\s*(\/\s*12|de diciembre)|mi[eé]rcoles 23/i.test(linea)) return linea;
+      if (!/\b(23|30)\s*(\/\s*12|de diciembre)|mi[eé]rcoles (23|30)\b/i.test(linea)) return linea;
       // Solo el tramo del 23: lo que viene después del 24 tiene su propia franja.
       const corte = linea.search(/\b(el |jueves )?24\b/i);
       const tramo23 = corte > 0 ? linea.slice(0, corte) : linea;

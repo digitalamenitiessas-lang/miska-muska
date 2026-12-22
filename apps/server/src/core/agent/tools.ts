@@ -1157,7 +1157,7 @@ export async function executeTool(
         ) {
           log('warn', `HORARIO DEL 23 FUERA DE FRANJA: "${draft.deliveryTime}" → ${FRANJA_23}`);
           ctx.effects.avisoHorario =
-            `El 23/12 los box navideños se retiran SOLO de 14 a 21 hs. La clienta pidió ` +
+            `El 23/12 (y el 30/12, igual) los box se retiran SOLO de 14 a 21 hs. La clienta pidió ` +
             `"${draft.deliveryTime}", y eso no se puede: el pedido quedó anotado de 14 a 21. ` +
             'Decíselo claro y con buena onda (que quien retire venga de 14 a 21 hs), y NO le ' +
             'confirmes ninguna hora de la mañana.';

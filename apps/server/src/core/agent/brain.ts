@@ -642,7 +642,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
               'excepción. Decile en una o dos líneas, con buena onda, que lo consultás con el ' +
               'local y en un rato le confirman. NO le confirmes ninguna hora y no le repitas ' +
               'que es de 14 a 21. Para el cliente es tu primer mensaje: no menciones esta nota.'
-            : '[nota del sistema] Ese mensaje NO se mandó: los box navideños (Degustación ' +
+            : '[nota del sistema] Ese mensaje NO se mandó: los box (el 30/12 es igual que el 23) y los navideños (Degustación ' +
               'incluido) se retiran el 23/12 SOLO de 14 a 21 hs, y el 24/12 SOLO de 11 a 16 hs ' +
               '(ese día el local abre solo en ese horario), y le diste otro horario. Escribilo ' +
               'de nuevo con el horario del día que eligió, aunque el cliente haya pedido otra ' +
