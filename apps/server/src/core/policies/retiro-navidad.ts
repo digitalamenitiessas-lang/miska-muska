@@ -17,9 +17,17 @@
   el 23 tiene su propio horario de siempre.
 */
 
+/*
+  Y EL 24/12 EL LOCAL ABRE SOLO DE 11 A 16 (Agus, 21/12): "el 23 en el mismo
+  horario que los otros box. El 24 recién de 11 a 16, porque no vamos a abrir
+  todo el día". Vale para todos los box, el Degustación incluido.
+*/
 export const FRANJA_23 = '14:00 a 21:00';
+export const FRANJA_24 = '11:00 a 16:00';
 const DESDE = 14;
 const HASTA = 21;
+const DESDE_24 = 11;
+const HASTA_24 = 16;
 
 const sinTildes = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
@@ -31,14 +39,28 @@ export function esBoxDel23(
   const nombre = sinTildes(p.name);
   if (!nombre.startsWith('box')) return false;
   if (/papa noel/.test(nombre)) return false;
-  // El Box Degustación tiene su propio retiro (23 o 24, de 11 a 16): ver box-degustacion.ts.
-  if (/degustaci/.test(nombre)) return false;
+  // El Box Degustación entra (21/12): el 23 se retira como los otros, de 14 a 21.
+  if (/degustaci/.test(nombre)) return true;
   const categoria = sinTildes(p.category ?? '');
   return /navid|fiestas|popurri/.test(categoria) || /navid|fiestas|popurri/.test(nombre);
 }
 
 export const esEl23 = (fecha: string | null | undefined): boolean =>
   !!fecha && /-12-23$/.test(fecha.trim());
+
+export const esEl24 = (fecha: string | null | undefined): boolean =>
+  !!fecha && /-12-24$/.test(fecha.trim());
+
+/** La hora anotada para el 24, ¿cae fuera de 11 a 16? Vacía no cuenta. */
+export function horaFueraDeFranja24(hora: string | null | undefined): boolean {
+  if (!hora || !hora.trim()) return false;
+  const t = sinTildes(hora);
+  if (/tarde|noche/.test(t)) return true;
+  const horas = [...t.matchAll(/\b(\d{1,2})(?:[:.](\d{2}))?\b/g)].map(
+    (m) => Number(m[1]) + (m[2] ? Number(m[2]) / 60 : 0),
+  );
+  return horas.some((h) => h < DESDE_24 || h > HASTA_24);
+}
 
 /**
  * Las horas que nombra un texto como "10:00", "9 a 12", "10hs", "las 20:30".
@@ -80,9 +102,10 @@ export function horaFueraDeFranja(hora: string | null | undefined): boolean {
 export function mensajeConHorarioMal23(texto: string): boolean {
   for (const entera of oracionesDel23(texto)) {
     // El Box Papá Noel tiene otro horario (desde el 15/12, desde las 12): su tramo no cuenta.
+    // Lo que dice del 24 tiene su propio horario (11 a 16): no cuenta acá.
     const oracion = entera
       .replace(/pap[aá] noel[^.\n]*/gi, '')
-      .replace(/degustaci[oó]n[^.\n]*/gi, '');
+      .replace(/\b(el |jueves )?24\b[^.\n]*/gi, '');
     const t = sinTildes(oracion);
     if (/\b(por|a) la manana\b|\bde manana\b|\bmediodia\b/.test(t)) return true;
     if (
@@ -93,7 +116,23 @@ export function mensajeConHorarioMal23(texto: string): boolean {
       return true;
     }
   }
+  for (const entera of oracionesDel24(texto)) {
+    const oracion = entera.replace(/\b(el |mi[eé]rcoles )?23\b[^.\n]*/gi, '');
+    if (
+      horasNombradas(oracion.replace(/\b24\s*(\/\s*12|de diciembre)/gi, '')).some(
+        (h) => h < DESDE_24 || h > HASTA_24,
+      )
+    ) {
+      return true;
+    }
+  }
   return false;
+}
+
+const DEL_24 = /\b24\s*(\/\s*12|de diciembre)|jueves 24/i;
+
+function oracionesDel24(texto: string): string[] {
+  return texto.split(/\n+|(?<=[.!?])\s+/).filter((o) => DEL_24.test(o));
 }
 
 function oracionesDel23(texto: string): string[] {
@@ -107,6 +146,12 @@ export function corregirHorario23(texto: string): string {
   return texto
     .split(/(\n+)/)
     .map((linea) => {
+      if (DEL_24.test(linea) && !/\b23\s*(\/\s*12|de diciembre)|mi[eé]rcoles 23/i.test(linea)) {
+        return linea.replace(
+          /\b(a las|desde las|tipo|entre las|de)\s+\d{1,2}(?:[:.]\d{2})?\s*(?:hs|hrs|h|horas)?(?:\s*(?:a|y|hasta)\s*(?:las\s+)?\d{1,2}(?:[:.]\d{2})?\s*(?:hs|hrs|h|horas)?)?/gi,
+          (m) => (horasNombradas(m).some((h) => h < DESDE_24 || h > HASTA_24) ? 'de 11 a 16 hs' : m),
+        );
+      }
       if (!/\b23\s*(\/\s*12|de diciembre)|mi[eé]rcoles 23/i.test(linea)) return linea;
       return linea
         .replace(/\b(por|a) la mañana\b|\bde mañana\b|\bal mediod[ií]a\b/gi, 'de 14 a 21 hs')

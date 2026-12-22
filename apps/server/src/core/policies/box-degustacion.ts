@@ -82,7 +82,9 @@ export function mensajeConDegustacionMal(texto: string, soloDegustacion: boolean
     // 'A las 18 ya está cerrado' explica la regla, no la rompe: en una oración que niega, la hora no cuenta.
     const niega = /\bno\b|cerrad|fuera de|no se puede/.test(t);
     const sinFechas = propia.replace(/\b\d{1,2}\s*(\/\s*12\b|de diciembre)/gi, '');
-    const horas = horasNombradas(sinFechas).filter((h) => h < DESDE || h > HASTA);
+    // Desde el 21/12 el 23 es de 14 a 21 y el 24 de 11 a 16 (retiro-navidad.ts):
+    // acá solo se frena lo que no entra en ninguno de los dos.
+    const horas = horasNombradas(sinFechas).filter((h) => h < DESDE || h > 21);
     if (horas.length && !niega) mal.push(`hora ${horas.join(', ')}`);
   }
   return mal;
@@ -97,7 +99,12 @@ export function corregirHorarioDegustacion(texto: string, soloDegustacion: boole
       if (!(/\bdegustaci/.test(t) || (soloDegustacion && RETIRO.test(t)))) return linea;
       return linea.replace(
         /\b(a las|desde las|tipo|entre las|de)\s+\d{1,2}(?:[:.]\d{2})?\s*(?:hs|hrs|h|horas)?(?:\s*(?:a|y|hasta)\s*(?:las\s+)?\d{1,2}(?:[:.]\d{2})?\s*(?:hs|hrs|h|horas)?)?/gi,
-        (m) => (horasNombradas(m).some((h) => h < DESDE || h > HASTA) ? 'de 11 a 16 hs' : m),
+        (m) =>
+          horasNombradas(m).some((h) => h < DESDE || h > 21)
+            ? /\b24\b/.test(linea)
+              ? 'de 11 a 16 hs'
+              : 'de 14 a 21 hs'
+            : m,
       );
     })
     .join('');

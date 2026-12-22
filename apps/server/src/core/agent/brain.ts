@@ -570,7 +570,6 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       const recientes = [textoDelTurno, ...history.slice(-10).map((m) => m.text ?? '')];
       const soloDegustacion = hablaSoloDeDegustacion(recientes);
       const hablaDeBox23 =
-        !soloDegustacion &&
         (/\bbox\b/i.test(textoDelTurno) ||
         history.slice(-10).some((m) => /\bbox\b/i.test(m.text ?? '')) ||
         pedidosDelTurno.some((o) =>
@@ -610,12 +609,13 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
               'excepción. Decile en una o dos líneas, con buena onda, que lo consultás con el ' +
               'local y en un rato le confirman. NO le confirmes ninguna hora y no le repitas ' +
               'que es de 14 a 21. Para el cliente es tu primer mensaje: no menciones esta nota.'
-            : '[nota del sistema] Ese mensaje NO se mandó: el 23/12 los box navideños se retiran ' +
-              'SOLO de 14 a 21 hs, y le diste otro horario (la mañana o una hora fuera de esa ' +
-              'franja). Escribilo de nuevo diciendo que se retira de 14 a 21 hs, aunque el ' +
-              'cliente haya pedido otra hora: si pidió la mañana, aclarale con buena onda que ese ' +
-              'día es de 14 a 21. Para el cliente es tu primer mensaje: no pidas disculpas ni ' +
-              'menciones esta corrección.',
+            : '[nota del sistema] Ese mensaje NO se mandó: los box navideños (Degustación ' +
+              'incluido) se retiran el 23/12 SOLO de 14 a 21 hs, y el 24/12 SOLO de 11 a 16 hs ' +
+              '(ese día el local abre solo en ese horario), y le diste otro horario. Escribilo ' +
+              'de nuevo con el horario del día que eligió, aunque el cliente haya pedido otra ' +
+              'hora: aclarale con buena onda que ese día es en ese horario. No le preguntes a ' +
+              'qué hora viene: con la franja alcanza. Para el cliente es tu primer mensaje: no ' +
+              'pidas disculpas ni menciones esta corrección.',
         });
         continue;
       }
@@ -643,7 +643,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
           role: 'user',
           content:
             '[nota del sistema] Ese mensaje NO se mandó: el Box Degustación se retira SOLO el ' +
-            'miércoles 23 o el jueves 24 de diciembre, de 11 a 16 hs, y le diste otro día u otra ' +
+            'miércoles 23 (de 14 a 21 hs) o el jueves 24 (de 11 a 16 hs), y le diste otro día u otra ' +
             `hora (${degustacionMal.join('; ')}). Escribilo de nuevo con eso, aunque el cliente ` +
             'haya pedido otra cosa: aclarale con buena onda que ese box es solo el 23 o el 24 de ' +
             '11 a 16. Para el cliente es tu primer mensaje: no pidas disculpas ni menciones esta ' +
@@ -784,6 +784,26 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
           'preguntó por el "box interactivo": es el Box Papá Noel (la publicidad lo llama así). ' +
             'Mandá su foto con mandar_foto y decí en un mensaje corto qué trae y el precio. No ' +
             'digas que no tenemos un box interactivo ni le muestres otros box para que elija',
+        );
+      }
+      /*
+        LA HORA DE RETIRO DE UN BOX NO SE PREGUNTA (Agus, 21/12): "a todos les
+        pregunta a qué hora lo quieren retirar y eso a nosotros no nos importa.
+        Que pida los datos para cargar el pedido y que conteste que se puede
+        retirar en el horario". El horario lo dice el bot; la clienta no elige
+        una hora.
+      */
+      if (
+        hablaDeBox23 &&
+        /\b(a )?qu[eé] hora\b|\bcu[aá]l hora\b|\bhora te (queda|viene|sirve)|\bhorario te (queda|viene|sirve)|\bqu[eé] horario\b/i.test(
+          textoFinal,
+        )
+      ) {
+        problemas.push(
+          'le preguntaste a qué hora lo retira, y eso no se pregunta: el local no necesita una ' +
+            'hora exacta. Decile el horario en que puede pasar ese día (el 23 de 14 a 21 hs, el ' +
+            '24 de 11 a 16 hs) y seguí: pedí los datos que falten, o si ya están, cargá el ' +
+            'pedido y pasá el alias',
         );
       }
       if (hablaDeAlergia(ultimoDelCliente)) {

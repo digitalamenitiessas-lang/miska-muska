@@ -36,7 +36,15 @@ import {
   validateOrder,
   type OrderDraft,
 } from '../policies/rules.js';
-import { FRANJA_23, esBoxDel23, esEl23, horaFueraDeFranja } from '../policies/retiro-navidad.js';
+import {
+  FRANJA_23,
+  FRANJA_24,
+  esBoxDel23,
+  esEl23,
+  esEl24,
+  horaFueraDeFranja,
+  horaFueraDeFranja24,
+} from '../policies/retiro-navidad.js';
 import {
   FRANJA_DEGUSTACION,
   esBoxDegustacion,
@@ -1156,6 +1164,36 @@ export async function executeTool(
         }
 
         /*
+          El 24/12 el local abre solo de 11 a 16 (Agus, 21/12): un box para ese
+          día se anota en esa franja. Y como el local no necesita una hora
+          exacta ("no necesitamos saber horario específico"), un box del 23 o
+          del 24 sin hora se anota con la franja del día.
+        */
+        const llevaBoxNavideno = items.some((i) => esBoxDel23(productsById.get(i.productId ?? '')));
+        if (modalidad === 'retira-local' && llevaBoxNavideno && esEl24(draft.deliveryDate)) {
+          if (horaFueraDeFranja24(draft.deliveryTime)) {
+            log('warn', `HORARIO DEL 24 FUERA DE FRANJA: "${draft.deliveryTime}" → ${FRANJA_24}`);
+            ctx.effects.avisoHorario =
+              'El 24/12 el local abre solo de 11 a 16 hs, y los box se retiran en ese horario. La ' +
+              `clienta pidió "${draft.deliveryTime}": el pedido quedó anotado de 11 a 16. Decíselo ` +
+              'claro y con buena onda, y NO le confirmes otra hora.';
+          }
+          if (!draft.deliveryTime || horaFueraDeFranja24(draft.deliveryTime)) {
+            draft.deliveryTime = FRANJA_24;
+            horaDeclarada = FRANJA_24;
+          }
+        }
+        if (
+          modalidad === 'retira-local' &&
+          llevaBoxNavideno &&
+          esEl23(draft.deliveryDate) &&
+          !draft.deliveryTime
+        ) {
+          draft.deliveryTime = FRANJA_23;
+          horaDeclarada = FRANJA_23;
+        }
+
+        /*
           El Box Degustación se retira SOLO el 23 o el 24 de diciembre, de 11 a
           16 hs. Otra fecha no se carga; otra hora se anota como la franja. Ver
           policies/box-degustacion.ts.
@@ -1167,7 +1205,7 @@ export async function executeTool(
               ok: false,
               error:
                 `No pude cargar el pedido: el Box Degustación se retira SOLO el miércoles 23 o ` +
-                `el jueves 24 de diciembre, de 11 a 16 hs, y quedó para el ${draft.deliveryDate}. ` +
+                `el jueves 24 de diciembre (el 23 de 14 a 21, el 24 de 11 a 16), y quedó para el ${draft.deliveryDate}. ` +
                 'Preguntale si lo quiere para el 23 o para el 24, y volvé a cargarlo con esa fecha.',
             };
           }
@@ -1177,21 +1215,9 @@ export async function executeTool(
               ok: false,
               error:
                 'No pude cargar el pedido: el Box Degustación se retira en el local (Marcos Paz ' +
-                '473), el 23 o el 24 de diciembre de 11 a 16 hs. Si quiere envío, decile que lo ' +
+                '473), el 23 de 14 a 21 o el 24 de 11 a 16 hs. Si quiere envío, decile que lo ' +
                 'consultás con el local y llamá a escalar_a_humano.',
             };
-          }
-          if (horaFueraDeDegustacion(draft.deliveryTime)) {
-            log(
-              'warn',
-              `HORARIO DEL DEGUSTACIÓN FUERA DE FRANJA: "${draft.deliveryTime}" → ${FRANJA_DEGUSTACION}`,
-            );
-            ctx.effects.avisoHorario =
-              `El Box Degustación se retira SOLO de 11 a 16 hs. La clienta pidió ` +
-              `"${draft.deliveryTime}", y eso no se puede: el pedido quedó anotado de 11 a 16. ` +
-              'Decíselo claro y con buena onda, y NO le confirmes otra hora.';
-            draft.deliveryTime = FRANJA_DEGUSTACION;
-            horaDeclarada = FRANJA_DEGUSTACION;
           }
         }
 
