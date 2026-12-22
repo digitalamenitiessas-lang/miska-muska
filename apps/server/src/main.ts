@@ -9,6 +9,7 @@ import { iniciarAvisos } from './core/notify/push.js';
 import { bus, log } from './core/events/bus.js';
 import { ChannelRegistry } from './channels/registry.js';
 import { buildServer } from './api/server.js';
+import { CADA_MS, pasadaDelMonitor } from './core/monitor/index.js';
 
 async function main(): Promise<void> {
   assertConfig();
@@ -63,6 +64,13 @@ async function main(): Promise<void> {
     agarrarlo aunque un barrido falle.
   */
   setInterval(() => void pipeline.avisarPedidosQueNadieMiro(), 5 * 60 * 1000).unref();
+
+  /*
+    El monitor: cada 15 minutos otro modelo revisa lo que mandó el bot y guarda
+    lo que esté mal, más un informe por día. Es solo para Lu: no marca charlas
+    ni aparece en el panel. Se apaga con MONITOR_ACTIVO=0. Ver core/monitor/.
+  */
+  setInterval(() => void pasadaDelMonitor(repos), CADA_MS).unref();
 
   const health = await channels.healthAll();
   for (const entry of health) {

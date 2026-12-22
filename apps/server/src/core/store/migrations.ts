@@ -591,6 +591,51 @@ CREATE INDEX IF NOT EXISTS idx_pal_producto ON product_availability_log (product
 CREATE INDEX IF NOT EXISTS idx_pal_fecha ON product_availability_log (changed_at DESC);
 `,
   },
+  {
+    id: 18,
+    name: 'monitor-de-errores',
+    sql: `
+-- EL MONITOR (22/12). Cada 15 minutos otro modelo revisa lo que mandó el bot y
+-- anota lo que está mal. Lo grave enciende el cartel de la charla en el panel;
+-- todo queda acá para el informe del día. Ver core/monitor/.
+CREATE TABLE IF NOT EXISTS monitor_corridas (
+  id              text PRIMARY KEY,
+  desde           timestamptz NOT NULL,
+  hasta           timestamptz NOT NULL,
+  charlas         integer NOT NULL DEFAULT 0,
+  mensajes        integer NOT NULL DEFAULT 0,
+  hallazgos       integer NOT NULL DEFAULT 0,
+  costo_usd       numeric(12, 8) NOT NULL DEFAULT 0,
+  modelo          text,
+  error           text,
+  created_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_monitor_corridas_hasta ON monitor_corridas (hasta DESC);
+
+CREATE TABLE IF NOT EXISTS monitor_hallazgos (
+  id              text PRIMARY KEY,
+  corrida_id      text REFERENCES monitor_corridas(id) ON DELETE CASCADE,
+  conversation_id text REFERENCES conversations(id) ON DELETE SET NULL,
+  message_id      text,
+  mensaje_at      timestamptz,
+  tipo            text NOT NULL,
+  gravedad        text NOT NULL,
+  cita            text NOT NULL,
+  problema        text NOT NULL,
+  que_hacer       text,
+  marcado         boolean NOT NULL DEFAULT false,
+  created_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_monitor_hallazgos_fecha ON monitor_hallazgos (mensaje_at DESC);
+
+CREATE TABLE IF NOT EXISTS monitor_informes (
+  fecha           date PRIMARY KEY,
+  informe         jsonb NOT NULL,
+  costo_usd       numeric(12, 8) NOT NULL DEFAULT 0,
+  created_at      timestamptz NOT NULL DEFAULT now()
+);
+`,
+  },
 ];
 
 /**
