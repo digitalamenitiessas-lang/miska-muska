@@ -13,6 +13,7 @@
  */
 
 import { localDiaDeLaSemana, localHour, localMinutes, localToday } from '../store/db.js';
+import { diaCorto, esDiaCerrado, proximoDiaAbierto } from './dias-cerrados.js';
 import type { BotSettings, CategoriaDeFabrica, Order, Product } from '../types/domain.js';
 
 export const POLICY_PROSE = `
@@ -1583,6 +1584,7 @@ export function horaDeApertura(settings: BotSettings, at = new Date()): number {
 
 /** true si estamos fuera del horario del local (hora de Tucumán). */
 export function isOutsideBusinessHours(settings: BotSettings, at = new Date()): boolean {
+  if (esDiaCerrado(localToday(at))) return true;
   const hour = localHour(at);
   return hour < horaDeApertura(settings, at) || hour >= settings.closeHour;
 }
@@ -1615,6 +1617,8 @@ function aMinutos(hhmm: string | undefined): number | null {
  * cierre es más temprano que la apertura.
  */
 export function sePuedenTomarPedidos(settings: BotSettings, at = new Date()): boolean {
+  // El 25/12 y el 1/1 no se toma nada en todo el día. Ver policies/dias-cerrados.ts.
+  if (esDiaCerrado(localToday(at))) return false;
   const desde = pedidosDesdeElDia(settings, at);
   const hasta = aMinutos(settings.pedidosHasta);
   // Sin ventana configurada no se bloquea nada: es una restricción, no un modo.
@@ -1650,8 +1654,25 @@ function pedidosDesdeElDia(settings: BotSettings, at: Date): number | null {
  * Es lo que el bot le dice a quien escribe fuera de la franja: "a las 08:00
  * alguien del local te lo toma". Con `pedidosDesde` a secas, el sábado a la
  * noche y el domingo a la mañana decía las 8, y el domingo a las 8 no hay nadie.
+ *
+ * Si en el medio hay un día cerrado va con el día ("08:00 del sábado 26/12"): el
+ * 24 a la noche, "a las 08:00" se entiende como el 25, y el 25 no hay nadie.
  */
 export function proximaHoraDePedidos(settings: BotSettings, at = new Date()): string {
+  const DIA_MS = 24 * 60 * 60 * 1000;
+  const fechaHoy = localToday(at);
+  const hoyCerrado = esDiaCerrado(fechaHoy);
+  const antesDeAbrir = localMinutes(at) < (pedidosDesdeElDia(settings, at) ?? 0);
+  if (hoyCerrado || (!antesDeAbrir && esDiaCerrado(localToday(new Date(at.getTime() + DIA_MS))))) {
+    const vuelve = proximoDiaAbierto(fechaHoy);
+    const minutosVuelve = pedidosDesdeElDia(settings, new Date(`${vuelve}T12:00:00-03:00`));
+    const hora =
+      minutosVuelve === null
+        ? settings.pedidosDesde
+        : `${String(Math.floor(minutosVuelve / 60)).padStart(2, '0')}:${String(minutosVuelve % 60).padStart(2, '0')}`;
+    return `${hora} del ${diaCorto(vuelve)}`;
+  }
+
   const hoy = pedidosDesdeElDia(settings, at);
   const hasta = aMinutos(settings.pedidosHasta);
   // Una franja que cruza la medianoche no tiene un "mañana" claro: se dice la configurada.

@@ -72,6 +72,8 @@ export interface ToolDefinition {
   };
 }
 
+import { diaCorto, esDiaCerrado, proximoDiaAbierto } from '../policies/dias-cerrados.js';
+
 export interface ToolContext {
   /** El local ya le acordó a esta clienta otra hora para el 23/12: no se pisa. */
   excepcionHorario23?: boolean;
@@ -1221,6 +1223,22 @@ export async function executeTool(
         }
 
         /*
+          EL 25/12 Y EL 1/1 EL LOCAL NO ABRE (Agus, 23/12). Para esas fechas no se
+          carga nada, ni retiro ni envío. Ver policies/dias-cerrados.ts.
+        */
+        if (!ctx.forzado && esDiaCerrado(draft.deliveryDate)) {
+          log('warn', `PEDIDO PARA UN DÍA CERRADO: ${draft.deliveryDate} (${ctx.conversation.id})`);
+          return {
+            ok: false,
+            error:
+              `No cargué el pedido: el ${diaCorto(draft.deliveryDate!)} el local está CERRADO, no se ` +
+              'entrega ni se retira nada. No digas que quedó anotado ni pases el alias. Decile que ' +
+              'ese día está cerrado y preguntale si le sirve el día anterior o el ' +
+              `${diaCorto(proximoDiaAbierto(draft.deliveryDate!))}.`,
+          };
+        }
+
+        /*
           LA FECHA QUE ESCRIBIÓ LA CLIENTA (monitor, 23/12). Santiago mandó el
           pedido de la web con "Nota: - 23 12 26 retiro de sucursal" y quedó
           cargado y confirmado para el 24. Si ella escribió una sola fecha con
@@ -1232,6 +1250,8 @@ export async function executeTool(
           !ctx.forzado &&
           !ctx.fechaAvisada &&
           ctx.fechaQueDijo &&
+          // Si pidió un día cerrado, tiene que ir con otra fecha sí o sí.
+          !esDiaCerrado(ctx.fechaQueDijo.fecha) &&
           draft.deliveryDate &&
           draft.deliveryDate !== ctx.fechaQueDijo.fecha
         ) {

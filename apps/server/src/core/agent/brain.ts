@@ -50,6 +50,7 @@ import {
   sacarNoHayCombos,
   vaAPedirPorApp,
 } from '../policies/lo-que-dijo-la-clienta.js';
+import { corregirDiaCerrado, diaCorto, ofreceDiaCerrado, proximoDiaAbierto } from '../policies/dias-cerrados.js';
 import {
   corregirHorarioDegustacion,
   hablaSoloDeDegustacion,
@@ -405,6 +406,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
   let combosRehecho = false;
   let tamanoRehecho = false;
   let appRehecho = false;
+  let diaCerradoRehecho = false;
   let envioNavidadRehecho = false;
   let envioPropioRehecho = false;
   let pagoRehecho = false;
@@ -662,6 +664,31 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       }
       if (tamanosNegados.length) {
         log('warn', `DIJO QUE NO HAY UN TAMAÑO QUE SÍ HAY, OTRA VEZ (${toolContext.conversation.id}).`);
+      }
+      /*
+        EL 25/12 Y EL 1/1 ESTÁ CERRADO (Agus, 23/12). Si el mensaje ofrece algo
+        para esos días se rehace; si vuelve, esa oración dice que está cerrado.
+        Ver policies/dias-cerrados.ts.
+      */
+      const diaCerrado = ofreceDiaCerrado(turn.bubbles.join('\n'));
+      if (diaCerrado && !diaCerradoRehecho && round < MAX_TOOL_ROUNDS - 1) {
+        diaCerradoRehecho = true;
+        log('warn', `OFRECE UN DÍA CERRADO (${diaCerrado}), SE REHACE (${toolContext.conversation.id}).`);
+        messages.push({ role: 'assistant', content: text });
+        messages.push({
+          role: 'user',
+          content:
+            `[nota del sistema] Ese mensaje NO se mandó: ofrecía algo para el ${diaCorto(diaCerrado)}, y ` +
+            'ese día el local está CERRADO: no hay retiros, ni envíos, ni pedidos, ni reservas. ' +
+            'Escribilo de nuevo diciendo que ese día está cerrado y ofreciendo el día anterior o el ' +
+            `${diaCorto(proximoDiaAbierto(diaCerrado))}. Para el cliente es tu primer mensaje: no ` +
+            'menciones esta nota.',
+        });
+        continue;
+      }
+      if (diaCerrado) {
+        log('warn', `OFRECE UN DÍA CERRADO OTRA VEZ, SE CORRIGE (${toolContext.conversation.id}).`);
+        turn.bubbles = turn.bubbles.map((b) => corregirDiaCerrado(b)).filter(Boolean);
       }
       /*
         "COMBOS NO MANEJAMOS" (monitor, 23/12). Para la gente un combo es un box:

@@ -37,6 +37,7 @@ import {
 } from '../policies/rules.js';
 import { localToday } from '../store/db.js';
 import { ventaNocturnaNavidadActiva } from '../policies/venta-nocturna-navidad.js';
+import { avisoDiasCerrados } from '../policies/dias-cerrados.js';
 import { normalizeWriting } from '../policies/writing.js';
 
 /** Marca que el modelo usa para cortar su respuesta en varias burbujas. */
@@ -527,6 +528,10 @@ export function buildDailyContext(input: DailyContextInput): string {
   const parts: string[] = [
     `Hoy es ${fecha}, ${hora} (hora de Tucumán). En formato de pedido, hoy es ${localToday()}.`,
   ];
+
+  // El 25/12 y el 1/1 (Agus, 23/12). Se va solo cuando pasan.
+  const diasCerrados = avisoDiasCerrados(localToday(now));
+  if (diasCerrados) parts.push(diasCerrados);
 
   /*
     Fuera de la franja de pedidos el bot atiende pero no cierra. Va acá, en el
