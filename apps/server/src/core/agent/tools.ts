@@ -57,6 +57,15 @@ import {
   esDeNavidad,
   ventaNocturnaNavidadActiva,
 } from '../policies/venta-nocturna-navidad.js';
+import {
+  DESDE_24_POPURRI,
+  DIA_SIN_POPURRI,
+  FRANJA_24_POPURRI,
+  autorizadoParaManana,
+  conStockDelDia,
+  esPopurriNavideno,
+  popurriSinStockHoy,
+} from '../policies/popurri-manana.js';
 import { llegoComprobante } from '../policies/comprobantes.js';
 import { localMinutes, localToday } from '../store/db.js';
 import { renderQuickReply } from './persona.js';
@@ -641,6 +650,8 @@ export async function executeTool(
         if (consulta) found = await repos.products.search(consulta, onlyAvailable);
         else found = await repos.products.list({ category: categoria, onlyAvailable });
         if (categoria && consulta) found = found.filter((p) => p.category === categoria);
+        // El 23/12 el Popurrí Navideño no tiene stock, diga lo que diga el panel. Ver policies/popurri-manana.ts.
+        found = conStockDelDia(found);
         /*
           SI POR NOMBRE NO HAY NADA DISPONIBLE, SE DEVUELVE LO APAGADO.
 
@@ -681,7 +692,9 @@ export async function executeTool(
           if (!('category' in resuelta)) return noExisteLaCategoria(pedida, resuelta.categorias);
           categoria = resuelta.category;
         }
-        const products = await repos.products.list({ category: categoria, onlyAvailable: true });
+        const products = conStockDelDia(
+          await repos.products.list({ category: categoria, onlyAvailable: true }),
+        ).filter((p) => p.availableToday);
         const grouped: Record<string, Array<{ nombre: string; precio: number; id: string }>> = {};
         for (const p of products) {
           grouped[p.category] ??= [];
@@ -833,17 +846,20 @@ export async function executeTool(
           const crudos = (Array.isArray(input.items) ? input.items : []) as Array<
             Record<string, unknown>
           >;
-          nocheDeNavidad = crudos.some((it) => {
+          const pedidos = crudos.map((it) => {
             const id = typeof it.producto_id === 'string' ? it.producto_id : null;
             const nombre = normalizarNombre(String(it.descripcion ?? ''));
-            return esDeNavidad(
+            return (
               delCatalogo.find((p) => p.id === id) ??
-                delCatalogo.find((p) => normalizarNombre(p.name) === nombre),
+              delCatalogo.find((p) => normalizarNombre(p.name) === nombre)
             );
           });
+          nocheDeNavidad = pedidos.some((p) => esDeNavidad(p));
           const fecha = typeof input.fecha_retiro === 'string' ? input.fecha_retiro : null;
           const hora = typeof input.hora_retiro === 'string' ? input.hora_retiro : null;
-          if (nocheDeNavidad && comprometeLaManana(fecha, hora)) {
+          // El Popurrí para el 24 desde las 9 ya lo autorizó Agus: no espera confirmación.
+          const yaAutorizado = pedidos.every((p) => esPopurriNavideno(p)) && autorizadoParaManana(fecha, hora);
+          if (nocheDeNavidad && !yaAutorizado && comprometeLaManana(fecha, hora)) {
             ctx.effects.escalate = {
               reason: 'navidad_de_noche_para_la_manana',
               summary:
@@ -1187,17 +1203,24 @@ export async function executeTool(
           del 24 sin hora se anota con la franja del día.
         */
         const llevaBoxNavideno = items.some((i) => esBoxDel23(productsById.get(i.productId ?? '')));
+        // El Popurrí Navideño se retira desde las 9 (Agus, 23/12); si va con otro box, manda el de las 11.
+        const soloPopurri = items
+          .map((i) => productsById.get(i.productId ?? ''))
+          .filter((p) => esBoxDel23(p))
+          .every((p) => esPopurriNavideno(p));
+        const desde24 = soloPopurri ? DESDE_24_POPURRI : 11;
+        const franja24 = soloPopurri ? FRANJA_24_POPURRI : FRANJA_24;
         if (modalidad !== 'cadete-miska' && llevaBoxNavideno && esEl24(draft.deliveryDate)) {
-          if (horaFueraDeFranja24(draft.deliveryTime)) {
-            log('warn', `HORARIO DEL 24 FUERA DE FRANJA: "${draft.deliveryTime}" → ${FRANJA_24}`);
+          if (horaFueraDeFranja24(draft.deliveryTime, desde24)) {
+            log('warn', `HORARIO DEL 24 FUERA DE FRANJA: "${draft.deliveryTime}" → ${franja24}`);
             ctx.effects.avisoHorario =
-              'El 24/12 el local abre solo de 11 a 16 hs, y los box se retiran en ese horario. La ' +
-              `clienta pidió "${draft.deliveryTime}": el pedido quedó anotado de 11 a 16. Decíselo ` +
+              `El 24/12 ${soloPopurri ? 'el Box Popurrí Navideño se retira' : 'los box se retiran'} de ${desde24} a 16 hs. La ` +
+              `clienta pidió "${draft.deliveryTime}": el pedido quedó anotado de ${desde24} a 16. Decíselo ` +
               'claro y con buena onda, y NO le confirmes otra hora.';
           }
-          if (!draft.deliveryTime || horaFueraDeFranja24(draft.deliveryTime)) {
-            draft.deliveryTime = FRANJA_24;
-            horaDeclarada = FRANJA_24;
+          if (!draft.deliveryTime || horaFueraDeFranja24(draft.deliveryTime, desde24)) {
+            draft.deliveryTime = franja24;
+            horaDeclarada = franja24;
           }
         }
         if (
@@ -1226,6 +1249,28 @@ export async function executeTool(
                 'Preguntale si lo quiere para el 23 o para el 24, y volvé a cargarlo con esa fecha.',
             };
           }
+        }
+
+        /*
+          EL POPURRÍ NAVIDEÑO, EL 23/12, NO TIENE STOCK: se toma para el 24. Un pedido
+          que ya lo tenía para hoy no se toca. Ver policies/popurri-manana.ts.
+        */
+        if (
+          !ctx.forzado &&
+          popurriSinStockHoy() &&
+          (draft.deliveryDate ?? DIA_SIN_POPURRI) === DIA_SIN_POPURRI &&
+          items.some((i) => esPopurriNavideno(productsById.get(i.productId ?? ''))) &&
+          !abierto?.items.some((i) => esPopurriNavideno(productsById.get(i.productId ?? '')))
+        ) {
+          log('warn', `POPURRÍ NAVIDEÑO PARA HOY SIN STOCK, NO SE CARGA (${ctx.conversation.id})`);
+          return {
+            ok: false,
+            error:
+              'No cargué el pedido: del Box Popurrí Navideño HOY ya no hay stock. No pases el alias ' +
+              'para hoy. Decile que hoy no queda, pero que se lo tomás para mañana jueves 24, con ' +
+              'retiro de 9 a 16 hs, y preguntale si le sirve. Si dice que sí, cargalo con fecha ' +
+              '2026-12-24 y cobralo como siempre, sin consultar a nadie.',
+          };
         }
 
         // "Box popurrí" a secas: hay que saber cuál antes de cargarlo. Ver policies/box-popurri.ts.

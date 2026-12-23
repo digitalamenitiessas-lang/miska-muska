@@ -30,6 +30,15 @@ import { log } from '../events/bus.js';
 import { normalizeBubbles, suenaAEspana } from '../policies/writing.js';
 import { corregirTotal } from '../policies/totales.js';
 import { corregirPreciosMal, preciosMalEnLista } from '../policies/precios.js';
+import {
+  DESDE_24_POPURRI,
+  conFranjaDelPopurri,
+  conStockDelDia,
+  esPopurriNavideno,
+  hablaSoloDelPopurri,
+  ofrecePopurriHoy,
+  sacarPopurriHoy,
+} from '../policies/popurri-manana.js';
 import { niegaTamanoQueHay, ofreceApagados, sacarApagados } from '../policies/apagados.js';
 import {
   conFechaDeHoy,
@@ -343,7 +352,9 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
     refused: false,
   };
 
-  const { settings, history, dailyContext, toolContext } = input;
+  const { settings, history, toolContext } = input;
+  // El 23/12 el Popurrí Navideño no tiene stock (Agus): ver policies/popurri-manana.ts.
+  const dailyContext = { ...input.dailyContext, products: conStockDelDia(input.dailyContext.products) };
   toolContext.excepcionHorario23 = huboExcepcionDelLocal(history);
   // La fecha que la clienta escribió con día y mes: el pedido no sale con otra sin avisar.
   toolContext.fechaQueDijo = fechaQueDijoLaClienta(history, localToday());
@@ -409,6 +420,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
   let horario23Rehecho = false;
   let degustacionRehecho = false;
   let acordadoRehecho = false;
+  let popurriHoyRehecho = false;
   let combosRehecho = false;
   let tamanoRehecho = false;
   let appRehecho = false;
@@ -847,8 +859,49 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
         };
         log('warn', `INSISTE CON OTRO HORARIO PARA EL 23, SE AVISA AL LOCAL (${toolContext.conversation.id}).`);
       }
+      /*
+        DEL POPURRÍ NAVIDEÑO HOY NO QUEDA (Agus, 23/12 19:42): se toma para mañana
+        de 9 a 16. Quien ya lo tenía pedido para hoy lo retira hoy igual.
+      */
+      const anteriores = history.slice(-10).map((m) => m.text ?? '');
+      const popurriDeHoy = pedidosDelTurno.some(
+        (o) =>
+          o &&
+          o.deliveryDate === hoy23 &&
+          o.items.some((i) =>
+            esPopurriNavideno(
+              dailyContext.products.find((p) => p.id === i.productId) ?? { name: i.description },
+            ),
+          ),
+      );
+      const popurriHoy = popurriDeHoy ? null : ofrecePopurriHoy(textoDelTurno, anteriores, hoy23);
+      if (popurriHoy && !popurriHoyRehecho && round < MAX_TOOL_ROUNDS - 1) {
+        popurriHoyRehecho = true;
+        log('warn', `POPURRÍ NAVIDEÑO PARA HOY SIN STOCK ("${popurriHoy.slice(0, 80)}"), SE REHACE (${toolContext.conversation.id}).`);
+        messages.push({ role: 'assistant', content: text });
+        messages.push({
+          role: 'user',
+          content:
+            `[nota del sistema] Ese mensaje NO se mandó: ofrecía el Box Popurrí Navideño para hoy ("${popurriHoy.slice(0, 120)}"). ` +
+            'De ese box hoy ya no hay stock, pero sí lo tomás para mañana jueves 24, con retiro de 9 a 16 hs, ' +
+            'y se cobra como siempre, sin consultar a nadie. Escribilo de nuevo diciendo las dos cosas. Los ' +
+            'otros box que figuran disponibles hoy se pueden ofrecer para hoy. Para el cliente es tu primer ' +
+            'mensaje: no pidas disculpas ni menciones esta nota.',
+        });
+        continue;
+      }
+      if (popurriHoy) {
+        log('warn', `POPURRÍ NAVIDEÑO PARA HOY OTRA VEZ, SE CORRIGE EL MENSAJE (${toolContext.conversation.id}).`);
+        turn.bubbles = [sacarPopurriHoy(textoDelTurno, anteriores, hoy23)];
+      }
+      // El 24 el Popurrí se retira desde las 9; los otros box, desde las 11.
+      const soloPopurri = hablaSoloDelPopurri(textoDelTurno, anteriores);
+      if (soloPopurri) turn.bubbles = turn.bubbles.map(conFranjaDelPopurri);
+      const desde24 = soloPopurri ? DESDE_24_POPURRI : 11;
       const horario23Mal =
-        hablaDeBox23 && !excepcion23 && mensajeConHorarioMal23(conFechaDeHoy(textoDelTurno, hoy23));
+        hablaDeBox23 &&
+        !excepcion23 &&
+        mensajeConHorarioMal23(conFechaDeHoy(turn.bubbles.join('\n'), hoy23), desde24);
       const repiteLaRegla =
         insiste23 && !/consult|chequ|averig|te confirm|le pregunt/i.test(textoDelTurno);
       if ((horario23Mal || repiteLaRegla) && !horario23Rehecho && round < MAX_TOOL_ROUNDS - 1) {
@@ -864,8 +917,8 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
               'local y en un rato le confirman. NO le confirmes ninguna hora y no le repitas ' +
               'que es de 14 a 21. Para el cliente es tu primer mensaje: no menciones esta nota.'
             : '[nota del sistema] Ese mensaje NO se mandó: los box (el 30/12 es igual que el 23) y los navideños (Degustación ' +
-              'incluido) se retiran el 23/12 SOLO de 14 a 21 hs, y el 24/12 SOLO de 11 a 16 hs ' +
-              '(ese día el local abre solo en ese horario), y le diste otro horario. Escribilo ' +
+              'incluido) se retiran el 23/12 SOLO de 14 a 21 hs, y el 24/12 SOLO de 11 a 16 hs (el Popurrí Navideño, de 9 a 16) ' +
+              'y le diste otro horario. Escribilo ' +
               'de nuevo con el horario del día que eligió, aunque el cliente haya pedido otra ' +
               'hora: aclarale con buena onda que ese día es en ese horario. No le preguntes a ' +
               'qué hora viene: con la franja alcanza. Para el cliente es tu primer mensaje: no ' +
@@ -875,7 +928,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       }
       if (horario23Mal) {
         log('warn', `HORARIO DEL 23 MAL OTRA VEZ, SE CORRIGE A 14 A 21 (${toolContext.conversation.id}).`);
-        turn.bubbles = turn.bubbles.map((b) => sinFechaDeHoy(corregirHorario23(conFechaDeHoy(b, hoy23))));
+        turn.bubbles = turn.bubbles.map((b) => sinFechaDeHoy(corregirHorario23(conFechaDeHoy(b, hoy23), desde24)));
       }
       if (
         acordado23 &&
@@ -1216,7 +1269,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
         problemas.push(
           'le preguntaste a qué hora lo retira, y eso no se pregunta: el local no necesita una ' +
             'hora exacta. Decile el horario en que puede pasar ese día (el 23 de 14 a 21 hs, el ' +
-            '24 de 11 a 16 hs) y seguí: pedí los datos que falten, o si ya están, cargá el ' +
+            '24 de 11 a 16 hs, el Popurrí Navideño de 9 a 16) y seguí: pedí los datos que falten, o si ya están, cargá el ' +
             'pedido y pasá el alias',
         );
       }

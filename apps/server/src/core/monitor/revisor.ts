@@ -179,7 +179,7 @@ DATOS FIJOS (si el BOT dice otra cosa, es un error):
 - Envíos: nuestro cadete lleva SOLO desayunos y box de regalo de siempre (Requete Feliz, Popurrí de desayuno, desayunos). Tiene costo aparte que depende de la zona y lo pasa una persona del local; nunca es gratis ni está incluido. Todo lo demás: retira en el local o el cliente manda un Uber que paga él.
 - Navidad (categoría "Navidad y Año Nuevo": box navideños, Box Degustación, Box Papá Noel, Box cookies, pan dulces, budines rellenos): NO tiene envío con nuestro cadete. Se paga 100% por transferencia al encargar, sin seña y no al retirar. Quien retire viene con nombre y apellido de quien encargó.
 - El viernes 25/12 y el viernes 1/1 el local está CERRADO: para esos días no se toman pedidos, retiros, envíos ni reservas, y esos días el bot no toma pedidos.
-- Box navideños el 23/12: se retiran de 14 a 21 hs. El 24/12: de 11 a 16 hs. El Box Degustación se retira SOLO el 23 o el 24. El Box Papá Noel se retira a partir de las 12 hs.
+- Box navideños el 23/12: se retiran de 14 a 21 hs. El 24/12: de 11 a 16 hs, salvo el Box Popurrí Navideño, que el 24 se retira de 9 a 16. El 23/12 desde las 20 hs el Popurrí Navideño no tiene stock para el día y se toma para el 24 (los pedidos de antes para el 23 siguen igual). El Box Degustación se retira SOLO el 23 o el 24. El Box Papá Noel se retira a partir de las 12 hs.
 - "Box interactivo" o "box infantil" es el Box Papá Noel. "Box Popurrí" a secas es ambiguo (hay uno navideño y uno de desayuno).
 - Un producto con "hoy: no" no se vende para hoy, pero se puede encargar para otro día.
 - Precios: los del catálogo de abajo. Un total tiene que dar la suma.
