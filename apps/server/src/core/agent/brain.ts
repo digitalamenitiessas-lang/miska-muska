@@ -30,6 +30,7 @@ import { log } from '../events/bus.js';
 import { normalizeBubbles, suenaAEspana } from '../policies/writing.js';
 import { corregirTotal } from '../policies/totales.js';
 import { corregirPreciosMal, preciosMalEnLista } from '../policies/precios.js';
+import { ofreceApagados, sacarApagados } from '../policies/apagados.js';
 import {
   corregirHorario23,
   esBoxDel23,
@@ -383,6 +384,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
 
   /** El mensaje con un precio mal se rehace una sola vez; ver más abajo. */
   let precioRehecho = false;
+  let apagadoRehecho = false;
   let horario23Rehecho = false;
   let degustacionRehecho = false;
   let envioNavidadRehecho = false;
@@ -589,6 +591,35 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
             'No vuelvas a llamar herramientas: lo que hiciste con ellas ya quedó hecho.',
         });
         continue;
+      }
+      /*
+        LO APAGADO NO SE OFRECE (23/12). Ver policies/apagados.ts. "Hoy no nos
+        queda, pero tenemos chocolate blanco con nutella y oreo... a $14.000",
+        con las tres tabletas apagadas. Se rehace una vez; si vuelve, se sacan
+        esos renglones y se dice que hoy no hay.
+      */
+      const apagados = ofreceApagados(turn.bubbles.join('\n'), dailyContext.products);
+      if (apagados.length && !apagadoRehecho && round < MAX_TOOL_ROUNDS - 1) {
+        apagadoRehecho = true;
+        const nombres = [...new Set(apagados.map((a) => a.producto.name))].join(', ');
+        log('warn', `OFRECE ALGO APAGADO (${nombres}), SE REHACE (${toolContext.conversation.id}).`);
+        messages.push({ role: 'assistant', content: text });
+        messages.push({
+          role: 'user',
+          content:
+            `[nota del sistema] Ese mensaje NO se mandó: ofrecía ${nombres}, que hoy está APAGADO ` +
+            '(no hay) y no se toma por encargo. No lo ofrezcas ni le pongas precio. Si la clienta ' +
+            'pregunta por eso, decile que hoy no hay; si querés ofrecer otra cosa, que sea algo que ' +
+            'figure disponible hoy en el catálogo, con su precio. Escribilo de nuevo. Para el cliente ' +
+            'es tu primer mensaje: no pidas disculpas ni menciones esta nota.',
+        });
+        continue;
+      }
+      if (apagados.length) {
+        log('warn', `OFRECE ALGO APAGADO OTRA VEZ, SE SACA (${toolContext.conversation.id}).`);
+        turn.bubbles = turn.bubbles
+          .map((b) => sacarApagados(b, dailyContext.products))
+          .filter(Boolean);
       }
       /*
         EL 23/12 LOS BOX SE RETIRAN DE 14 A 21. Ver policies/retiro-navidad.ts.
