@@ -154,3 +154,59 @@ export function sacarApagados(texto: string, products: Product[]): string {
   const aviso = `Hoy no tenemos ${nombres.map((n) => n.toLowerCase()).join(', ')} 🙈`;
   return [...lineas, aviso].join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
+
+/*
+  AL REVÉS: DECIR QUE NO HAY UN TAMAÑO QUE SÍ HAY (monitor, 23/12).
+
+  "El pan dulce de dulce de leche y garrapiñadas lo tenemos en 1/2 kg a
+  $32.000 y 1/4 kg a $18.000. Ahora bien, hoy solo nos queda el de 1/2 kg", con
+  el de 1/4 prendido. La clienta quería dos de 1/4 y se llevó otro sabor. Pasa
+  con lo que viene en tamaños (los pan dulces), así que se mira eso: el sabor
+  se reconoce por sus palabras propias ("kinder", "garrapiñadas", "nutella"),
+  y si la oración no nombra ninguno vale el último que se nombró antes.
+*/
+const TAMANO = /(1\/4|un cuarto|cuarto|1\/2|medio)(?:\s*(?:kg|kilo))?/;
+const tamanoDe = (s: string): string => (/1\/4|cuarto/.test(s) ? '1/4' : '1/2');
+const GENERICAS = new Set(['pan', 'dulce', 'relleno', 'rellena', 'de', 'y', 'con', 'kg']);
+
+export function niegaTamanoQueHay(texto: string, products: Product[]): Product[] {
+  // Las familias: mismo nombre sin el tamaño, con más de un tamaño en el catálogo.
+  const familias = new Map<string, Product[]>();
+  for (const p of products) {
+    const m = p.name.match(/\s*\b(1\/4|1\/2)\s*kg\b/i);
+    if (!m) continue;
+    const base = plano(p.name.replace(m[0], " "));
+    familias.set(base, [...(familias.get(base) ?? []), p]);
+  }
+  const conPalabras = [...familias.entries()]
+    .filter(([, ps]) => ps.length > 1)
+    .map(([base, ps]) => ({
+      ps,
+      palabras: base.split(/\s+/).filter((w) => w.length > 3 && !GENERICAS.has(w)),
+    }));
+  // Solo cuando se habla de pan dulce: "cookie nutella" no es el pan dulce de nutella.
+  if (!conPalabras.length || !/\bpan(?:es)? dulces?\b/.test(plano(texto))) return [];
+
+  const negados: Product[] = [];
+  let ultima: (typeof conPalabras)[number] | null = null;
+  for (const oracion of texto.split(/\n+|(?<=[.!?])\s+/)) {
+    const o = plano(oracion);
+    const nombradas = conPalabras.filter((f) => f.palabras.some((w) => new RegExp(`\\b${w}\\b`).test(o)));
+    const familia = nombradas.length === 1 ? nombradas[0] : nombradas.length ? null : ultima;
+    if (nombradas.length === 1) ultima = nombradas[0];
+    if (!familia) continue;
+    const solo = o.match(new RegExp(`\\bsolo\\s+(?:nos\\s+)?quedan?\\s+(?:el|la|los|las)?\\s*(?:de\\s+)?${TAMANO.source}`));
+    // El tamaño que se niega es el que va pegado al "no queda", antes o después,
+    // sin pasar un "pero" ni una coma: "el de 1/4 no nos queda, pero tenemos el de 1/2".
+    const no =
+      o.match(new RegExp(`${TAMANO.source}(?:(?!\\bpero\\b)[^.!?,]){0,40}?\\bno\\s+(?:nos\\s+)?(?:queda|quedan|hay|tenemos)\\b`)) ??
+      o.match(new RegExp(`\\bno\\s+(?:nos\\s+)?(?:queda|quedan|hay|tenemos)\\b(?:(?!\\bpero\\b)[^.!?,]){0,40}?${TAMANO.source}`));
+    const sinEse = solo
+      ? familia.ps.filter((p) => !p.name.includes(tamanoDe(solo[1])))
+      : no
+        ? familia.ps.filter((p) => p.name.includes(tamanoDe(no[1])))
+        : [];
+    negados.push(...sinEse.filter((p) => p.availableToday && !negados.includes(p)));
+  }
+  return negados;
+}

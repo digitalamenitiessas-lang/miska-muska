@@ -263,7 +263,22 @@ export function preciosMalEnLista(text: string, products: Product[]): PrecioMal[
       /\b(?:tod[oa]s|cada un[oa]|c\/u)\s+(?:a\s+|de\s+)?(\$\s?[0-9][0-9.,]*)|(\$\s?[0-9][0-9.,]*)\s+(?:cada un[oa]|c\/u)\b/,
     );
     if (!precio) continue;
-    let resto = plano;
+    /*
+      Solo la enumeración que va pegada al precio. El 23/12: "es solo el Box
+      Popurrí Navideño, o también los dos Box Felices Fiestas de $45.000 cada
+      uno": el "cada uno" es de los Felices Fiestas, pero esto le adjudicaba los
+      $45.000 también al Popurrí y el último recurso lo "corrigió" a $30.000,
+      dejando mal el precio que estaba bien. Lo que va antes de un "o", "o
+      también", "pero" o un signo de cierre es otra parte de la oración, y un
+      producto que ya trae su propio precio ("el Popurrí de $30.000") tampoco.
+    */
+    const hasta = precio.index ?? plano.length;
+    const tramos = plano.slice(0, hasta).split(/\s(?:o(?:\s+tambien)?|pero|ademas)\s|[;:?¿]/);
+    const ultimo = tramos[tramos.length - 1];
+    const conPrecioPropio = [...ultimo.matchAll(/\$\s?[0-9][0-9.,]*/g)].pop();
+    let resto = conPrecioPropio
+      ? ultimo.slice((conPrecioPropio.index ?? 0) + conPrecioPropio[0].length)
+      : ultimo;
     for (const nombre of nombres) {
       const re = new RegExp(`(^|[^a-z0-9])${escaparRegex(nombre)}(?![a-z0-9])`);
       if (!re.test(resto)) continue;

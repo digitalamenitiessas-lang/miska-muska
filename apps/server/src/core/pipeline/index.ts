@@ -43,7 +43,7 @@ import {
   seEncargaConAnticipacion,
 } from '../policies/rules.js';
 import { pideElNombre, yaSePidioElNombre } from '../policies/nombres.js';
-import { localToday } from '../store/db.js';
+import { localHour, localToday } from '../store/db.js';
 import { agotadosConPrecio, preciosQueNoCoinciden } from '../policies/precios.js';
 import { diceQueQuedoReservado, llegoComprobante } from '../policies/comprobantes.js';
 import { yaLoDijo } from '../policies/repeticion.js';
@@ -1472,12 +1472,18 @@ export class Pipeline {
           */
           // Un pedido para otro día no se arma ahora: decirle "puede demorar unos
           // minutos" hace que mande a alguien hoy (revisión del 16 al 18/12).
+          // Lo mismo si es para hoy pero más tarde: un box del 23 "de 14 a 21" pagado
+          // a las 10 no se arma "en unos minutos" (monitor, 23/12).
+          const masTarde = franjaDeMasTarde(sinCobrar.deliveryTime, localHour());
           contenido.text =
             sinCobrar.deliveryDate && sinCobrar.deliveryDate > localToday()
               ? `Recibido 🙌🏼 Tu pedido quedó para el ${fechaLegible(sinCobrar.deliveryDate)}. ` +
                 'Apenas confirmemos la transferencia te escribimos 🩷'
-              : 'Recibido 🙌🏼 Ya nos ponemos a armar tu pedido, puede demorar unos minutos. ' +
-                'Apenas esté listo te avisamos 🩷';
+              : masTarde
+                ? `Recibido 🙌🏼 Tu pedido quedó para hoy ${masTarde}. ` +
+                  'Apenas confirmemos la transferencia te escribimos 🩷'
+                : 'Recibido 🙌🏼 Ya nos ponemos a armar tu pedido, puede demorar unos minutos. ' +
+                  'Apenas esté listo te avisamos 🩷';
           alertaDeGuarda = true;
           guardaEscalo = true;
           motivoGuarda =
@@ -2663,4 +2669,22 @@ export class Pipeline {
 
   /** Expuesto para pruebas del retardo de tipeo. */
   static typingDelay = typingDelay;
+}
+
+/**
+ * La hora anotada del pedido, si empieza al menos una hora después de ahora,
+ * dicha para la clienta: "14:00 a 21:00" → "de 14 a 21 hs", "16:30" → "a las
+ * 16:30 hs". Si no tiene hora o es ya, nada.
+ */
+export function franjaDeMasTarde(hora: string | null | undefined, ahora: number): string | null {
+  if (!hora) return null;
+  const horas = [...hora.matchAll(/\b(\d{1,2})(?:[:.](\d{2}))?\b/g)].map((m) => ({
+    h: Number(m[1]),
+    min: m[2] && m[2] !== '00' ? m[2] : null,
+  }));
+  if (!horas.length || horas[0].h > 23 || horas[0].h < ahora + 1) return null;
+  const dicha = (x: { h: number; min: string | null }) => (x.min ? `${x.h}:${x.min}` : `${x.h}`);
+  return horas.length > 1
+    ? `de ${dicha(horas[0])} a ${dicha(horas[1])} hs`
+    : `a las ${dicha(horas[0])} hs`;
 }

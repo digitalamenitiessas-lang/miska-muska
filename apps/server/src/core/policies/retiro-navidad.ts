@@ -262,3 +262,46 @@ export function insisteConOtroHorario(charla: MensajeDeLaCharla[]): boolean {
       /\b14\s*(:00)?\s*(a|y|hasta)\s*(las\s*)?21\b/.test(m.text ?? ''),
   );
 }
+
+/*
+  "HOY" TAMBIÉN ES EL 23 (monitor, 23/12).
+
+  Las guardas de arriba miran las oraciones que nombran el 23 ("23/12",
+  "miércoles 23"). El mismo 23 el bot escribe "hoy": "los box navideños los
+  retirás hoy de 14:00 a 21:30" y "el Degustación lo podés retirar hoy de 11 a
+  16" salieron así porque ninguna oración decía "23". Antes de mirar, se le
+  pone la fecha a "hoy" y a "mañana" (la del día siguiente, no "por la
+  mañana"), con una marca que se saca después: el mensaje sale con sus palabras.
+*/
+const MARCA_DE_FECHA = /⁽\d{1,2}\/12⁾/g;
+
+/** Lo que nombra un box navideño (el Papá Noel tiene su propio horario, no cuenta). */
+const NAVIDENO = /felices fiestas|popurr[ií] navide|degustaci|box(?:es)? navide|navide[ñn]os?\b[^.\n]{0,20}\bbox|\bbox\b[^.\n]{0,25}navide/i;
+
+export function conFechaDeHoy(texto: string, hoy: string): string {
+  if (hoy.slice(5, 7) !== '12') return texto;
+  const dia = Number(hoy.slice(8, 10));
+  /*
+    Solo donde se habla del retiro de un box navideño: la oración lo nombra, o
+    el mensaje es de un box navideño (y no de desayunos o tortas) y la oración
+    habla de retirar. "Hoy tenemos desayunos" o "hoy solo nos queda el de 1/2
+    kg" no son del retiro del box, y el 23 hay otras cosas con otro horario.
+  */
+  const mensajeNavideno = NAVIDENO.test(texto) && !/desayuno|torta/i.test(texto);
+  const marcar = (oracion: string): string => {
+    if (!(NAVIDENO.test(oracion) || (mensajeNavideno && /retir|busc|pas[aá]s|listo|lista/i.test(oracion)))) {
+      return oracion;
+    }
+    let t = oracion.replace(/\bhoy\b/gi, (x) => `${x}⁽${dia}/12⁾`);
+    if (dia < 31) {
+      t = t.replace(
+        /(?<!\b(?:la|de|esta|pasado|por la|a la)\s)\b(ma[ñn]ana)\b/gi,
+        (x) => `${x}⁽${dia + 1}/12⁾`,
+      );
+    }
+    return t;
+  };
+  return texto.split(/(\n+|(?<=[.!?])\s+)/).map((o, k) => (k % 2 ? o : marcar(o))).join('');
+}
+
+export const sinFechaDeHoy = (texto: string): string => texto.replace(MARCA_DE_FECHA, '');

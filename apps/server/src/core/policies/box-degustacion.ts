@@ -70,7 +70,13 @@ function diasNombrados(oracion: string): number[] {
 }
 
 /** ¿El mensaje le da al Degustación otro día que el 23/24, "hoy", u otra hora que 11 a 16? */
-export function mensajeConDegustacionMal(texto: string, soloDegustacion: boolean): string[] {
+export function mensajeConDegustacionMal(
+  texto: string,
+  soloDegustacion: boolean,
+  hoy = '',
+): string[] {
+  // El 23 y el 24, "hoy" es un día válido para este box (el horario lo mira la guarda del 23).
+  const hoyVale = /-12-2[34]$/.test(hoy);
   const mal: string[] = [];
   for (const oracion of oracionesDelDegustacion(texto, soloDegustacion)) {
     // Lo que dice de los OTROS box ("los demás son de 14 a 21") tiene su propio horario: no cuenta.
@@ -78,7 +84,7 @@ export function mensajeConDegustacionMal(texto: string, soloDegustacion: boolean
     const t = sinTildes(propia);
     const dias = diasNombrados(propia).filter((d) => d !== 23 && d !== 24);
     if (dias.length) mal.push(`día ${dias.join(', ')}`);
-    if (/\b(hoy mismo|retirar hoy|retiras hoy|para hoy)\b/.test(t)) mal.push('hoy');
+    if (!hoyVale && /\b(hoy mismo|retirar hoy|retiras hoy|para hoy)\b/.test(t)) mal.push('hoy');
     // 'A las 18 ya está cerrado' explica la regla, no la rompe: en una oración que niega, la hora no cuenta.
     const niega = /\bno\b|cerrad|fuera de|no se puede/.test(t);
     const sinFechas = propia.replace(/\b\d{1,2}\s*(\/\s*12\b|de diciembre)/gi, '');

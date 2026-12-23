@@ -75,6 +75,13 @@ export interface ToolDefinition {
 export interface ToolContext {
   /** El local ya le acordó a esta clienta otra hora para el 23/12: no se pisa. */
   excepcionHorario23?: boolean;
+  /**
+   * La fecha que la clienta escribió con día y mes ("23 12 26", "23/12"), si fue una
+   * sola. Un pedido con otra fecha no se carga la primera vez: ver
+   * policies/lo-que-dijo-la-clienta.ts.
+   */
+  fechaQueDijo?: { fecha: string; cita: string } | null;
+  fechaAvisada?: boolean;
   repos: Repositories;
   conversation: Conversation;
   contact: Contact;
@@ -1211,6 +1218,36 @@ export async function executeTool(
                 'Preguntale si lo quiere para el 23 o para el 24, y volvé a cargarlo con esa fecha.',
             };
           }
+        }
+
+        /*
+          LA FECHA QUE ESCRIBIÓ LA CLIENTA (monitor, 23/12). Santiago mandó el
+          pedido de la web con "Nota: - 23 12 26 retiro de sucursal" y quedó
+          cargado y confirmado para el 24. Si ella escribió una sola fecha con
+          día y mes y el pedido sale con otra, no se carga la primera vez: el
+          modelo ve lo que escribió. Si después eligió otra (le preguntaron y
+          dijo que sí), vuelve a llamar con esa y pasa.
+        */
+        if (
+          !ctx.forzado &&
+          !ctx.fechaAvisada &&
+          ctx.fechaQueDijo &&
+          draft.deliveryDate &&
+          draft.deliveryDate !== ctx.fechaQueDijo.fecha
+        ) {
+          ctx.fechaAvisada = true;
+          log(
+            'warn',
+            `FECHA DISTINTA A LA QUE ESCRIBIÓ LA CLIENTA: ${draft.deliveryDate} vs ${ctx.fechaQueDijo.fecha} (${ctx.conversation.id})`,
+          );
+          return {
+            ok: false,
+            error:
+              `No cargué el pedido: quedó para el ${draft.deliveryDate}, pero la clienta escribió ` +
+              `"${ctx.fechaQueDijo.cita}", que es el ${ctx.fechaQueDijo.fecha}. Cargalo con la fecha ` +
+              'que ella escribió. Solo si después ella eligió otra fecha en la charla, volvé a ' +
+              'llamar con esa.',
+          };
         }
 
         /*

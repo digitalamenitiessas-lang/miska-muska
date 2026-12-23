@@ -124,7 +124,7 @@ for (const caso of CASOS) {
   });
   console.log(`\n===== ${caso.nombre}  (US$${turn.costUsd.toFixed(3)})`);
   console.log('  último del cliente:', caso.charla.at(-1)![1]);
-  for (const t of turn.toolCalls) console.log('  🔧', JSON.stringify(t).slice(0, 220));
+  for (const t of turn.toolCalls) console.log('  🔧', JSON.stringify(t).slice(0, Number(process.env.ANCHO ?? 220)));
   for (const f of toolContext.effects.photos ?? []) console.log('  📷', f.alt ?? f.url);
   for (const b of turn.bubbles) console.log('  💬', b.replace(/\n/g, '\n     '));
   if (turn.error) console.log('  ⚠️', turn.error);

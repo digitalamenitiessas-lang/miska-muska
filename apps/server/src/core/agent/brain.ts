@@ -30,14 +30,26 @@ import { log } from '../events/bus.js';
 import { normalizeBubbles, suenaAEspana } from '../policies/writing.js';
 import { corregirTotal } from '../policies/totales.js';
 import { corregirPreciosMal, preciosMalEnLista } from '../policies/precios.js';
-import { ofreceApagados, sacarApagados } from '../policies/apagados.js';
+import { niegaTamanoQueHay, ofreceApagados, sacarApagados } from '../policies/apagados.js';
 import {
+  conFechaDeHoy,
   corregirHorario23,
   esBoxDel23,
+  esEl23,
+  horaFueraDeFranja,
   huboExcepcionDelLocal,
   insisteConOtroHorario,
   mensajeConHorarioMal23,
+  sinFechaDeHoy,
 } from '../policies/retiro-navidad.js';
+import {
+  diceQueNoHayCombos,
+  fechaQueDijoLaClienta,
+  listaDeBox,
+  preguntaLaHora,
+  sacarNoHayCombos,
+  vaAPedirPorApp,
+} from '../policies/lo-que-dijo-la-clienta.js';
 import {
   corregirHorarioDegustacion,
   hablaSoloDeDegustacion,
@@ -53,7 +65,7 @@ import {
   sacarEnvioDeNavidad,
 } from '../policies/envio-navidad.js';
 import { pareceUnaPregunta } from '../policies/preguntas.js';
-import { aliasDeCursos, necesitaLasOcasionales } from '../policies/rules.js';
+import { aliasDeCursos, necesitaLasOcasionales, seEncargaConAnticipacion } from '../policies/rules.js';
 import { corregirDatosDePago, datosDePagoMal } from '../policies/pagos.js';
 import type { BotSettings, Product, QuickReply, StoredMessage } from '../types/domain.js';
 import {
@@ -330,6 +342,8 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
 
   const { settings, history, dailyContext, toolContext } = input;
   toolContext.excepcionHorario23 = huboExcepcionDelLocal(history);
+  // La fecha que la clienta escribió con día y mes: el pedido no sale con otra sin avisar.
+  toolContext.fechaQueDijo = fechaQueDijoLaClienta(history, localToday());
   const model = settings.model || config.openrouter.model;
 
   if (config.dryRun || !config.openrouter.apiKey) {
@@ -387,6 +401,10 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
   let apagadoRehecho = false;
   let horario23Rehecho = false;
   let degustacionRehecho = false;
+  let acordadoRehecho = false;
+  let combosRehecho = false;
+  let tamanoRehecho = false;
+  let appRehecho = false;
   let envioNavidadRehecho = false;
   let envioPropioRehecho = false;
   let pagoRehecho = false;
@@ -622,6 +640,86 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
           .filter(Boolean);
       }
       /*
+        Y AL REVÉS: "hoy solo nos queda el de 1/2 kg" con el de 1/4 prendido
+        (monitor, 23/12). Se rehace una vez; si vuelve, solo se anota.
+      */
+      const tamanosNegados = niegaTamanoQueHay(turn.bubbles.join('\n'), dailyContext.products);
+      if (tamanosNegados.length && !tamanoRehecho && round < MAX_TOOL_ROUNDS - 1) {
+        tamanoRehecho = true;
+        const cuales = tamanosNegados
+          .map((p) => `${p.name} ($${p.price.toLocaleString('es-AR')})`)
+          .join(', ');
+        log('warn', `DIJO QUE NO HAY ${cuales} Y SÍ HAY, SE REHACE (${toolContext.conversation.id}).`);
+        messages.push({ role: 'assistant', content: text });
+        messages.push({
+          role: 'user',
+          content:
+            `[nota del sistema] Ese mensaje NO se mandó: dijiste que no hay ${cuales}, y en el ` +
+            'catálogo figura DISPONIBLE hoy. Escribilo de nuevo ofreciéndolo con su precio. Para el ' +
+            'cliente es tu primer mensaje: no menciones esta nota.',
+        });
+        continue;
+      }
+      if (tamanosNegados.length) {
+        log('warn', `DIJO QUE NO HAY UN TAMAÑO QUE SÍ HAY, OTRA VEZ (${toolContext.conversation.id}).`);
+      }
+      /*
+        "COMBOS NO MANEJAMOS" (monitor, 23/12). Para la gente un combo es un box:
+        "3 combos de las galletas de $22.000 la cajita" era el Box cookies, y "el
+        combo de los 3 pan de navidad y budines" el Felices Fiestas. Se rehace
+        con la lista de box; si vuelve, la frase pasa a "nuestros combos son los
+        box". Ver policies/lo-que-dijo-la-clienta.ts.
+      */
+      const combos = diceQueNoHayCombos(turn.bubbles.join('\n'));
+      if (combos && !combosRehecho && round < MAX_TOOL_ROUNDS - 1) {
+        combosRehecho = true;
+        log('warn', `DIJO QUE NO HAY COMBOS, SE REHACE (${toolContext.conversation.id}).`);
+        messages.push({ role: 'assistant', content: text });
+        messages.push({
+          role: 'user',
+          content:
+            '[nota del sistema] Ese mensaje NO se mandó: le dijiste que no hay combos. Cuando una ' +
+            'clienta dice "combo", "cajita" o "kit" casi siempre habla de uno de nuestros BOX (y el pote ' +
+            'de helado + cookie también es un combo): ' +
+            `${listaDeBox(dailyContext.products, seEncargaConAnticipacion) || 'los box del catálogo'}. ` +
+            'Fijate por el precio que nombra, lo que dice que trae o la foto cuál es, y ofrecéselo con ' +
+            'su precio. Si no queda claro cuál, preguntale cuál de esos es. No digas que no hay ' +
+            'combos. Para el cliente es tu primer mensaje: no menciones esta nota.',
+        });
+        continue;
+      }
+      if (combos) {
+        log('warn', `DIJO QUE NO HAY COMBOS OTRA VEZ, SE CAMBIA LA FRASE (${toolContext.conversation.id}).`);
+        turn.bubbles = turn.bubbles.map(sacarNoHayCombos);
+      }
+      /*
+        UBER EATS NO PASA POR ACÁ (monitor, 23/12): "te mando un Uber Eats y te
+        dejo la indicación sin TACC en las instrucciones" y el bot le preguntó a
+        qué hora pasaba a buscarlo. Ver policies/lo-que-dijo-la-clienta.ts.
+      */
+      const pedidoDelCliente = [...history].reverse().find((m) => m.direction === 'in')?.text ?? '';
+      if (
+        vaAPedirPorApp(pedidoDelCliente) &&
+        preguntaLaHora(turn.bubbles.join('\n')) &&
+        !appRehecho &&
+        round < MAX_TOOL_ROUNDS - 1
+      ) {
+        appRehecho = true;
+        log('warn', `VA A PEDIR POR UBER EATS Y LE PREGUNTÓ LA HORA, SE REHACE (${toolContext.conversation.id}).`);
+        messages.push({ role: 'assistant', content: text });
+        messages.push({
+          role: 'user',
+          content:
+            '[nota del sistema] Ese mensaje NO se mandó: la clienta dijo que va a pedir por Uber Eats ' +
+            '(o otra app), y eso se maneja todo en la app, sin pasar por este chat. No le preguntes a ' +
+            'qué hora pasa ni le tomes el pedido acá. Si quiere sumar algo especial (sin TACC, una ' +
+            'tarjeta, una aclaración), seguí la regla de PEDIDO POR UBER EATS CON ALGO ESPECIAL: no ' +
+            'digas cómo funciona la app, ofrecele hacer el pedido por acá o pasáselo a una persona del ' +
+            'local con escalar_a_humano. Para el cliente es tu primer mensaje: no menciones esta nota.',
+        });
+        continue;
+      }
+      /*
         EL 23/12 LOS BOX SE RETIRAN DE 14 A 21. Ver policies/retiro-navidad.ts.
 
         El 18/12 a Ana Pereyra le confirmó "el miércoles 23 de diciembre a las
@@ -644,7 +742,22 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       // Si alguien del local ya le acordó otra hora, eso manda. Si la clienta
       // insiste después de que se le dijo 14 a 21, lo decide el local (pedido
       // de Agus, 18/12): se avisa y el bot dice que lo consulta.
-      const excepcion23 = toolContext.excepcionHorario23 === true;
+      /*
+        UN PEDIDO QUE YA TIENE HORA PARA EL 23 NO SE CONTRADICE (monitor, 23/12).
+        Ana María tenía 5 box para el 23 a las 10:30, acordado con el local, y
+        el bot le dijo "los retirás hoy de 14:00 a 21:30". Si la clienta ya tiene
+        un pedido de box para el 23 con otra hora, esa hora la puso el local: la
+        franja no se le impone, y si el mensaje se la da igual, se rehace.
+      */
+      const acordado23 = pedidosDelTurno.find(
+        (o) =>
+          o &&
+          esEl23(o.deliveryDate) &&
+          horaFueraDeFranja(o.deliveryTime) &&
+          o.items.some((i) => esBoxDel23(dailyContext.products.find((p) => p.id === i.productId))),
+      );
+      const excepcion23 = toolContext.excepcionHorario23 === true || !!acordado23;
+      const hoy23 = localToday();
       const insiste23 = hablaDeBox23 && !excepcion23 && insisteConOtroHorario(history);
       if (insiste23 && !toolContext.effects.escalate) {
         const pidio = [...history].reverse().find((m) => m.direction === 'in')?.text ?? '';
@@ -658,7 +771,8 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
         };
         log('warn', `INSISTE CON OTRO HORARIO PARA EL 23, SE AVISA AL LOCAL (${toolContext.conversation.id}).`);
       }
-      const horario23Mal = hablaDeBox23 && !excepcion23 && mensajeConHorarioMal23(textoDelTurno);
+      const horario23Mal =
+        hablaDeBox23 && !excepcion23 && mensajeConHorarioMal23(conFechaDeHoy(textoDelTurno, hoy23));
       const repiteLaRegla =
         insiste23 && !/consult|chequ|averig|te confirm|le pregunt/i.test(textoDelTurno);
       if ((horario23Mal || repiteLaRegla) && !horario23Rehecho && round < MAX_TOOL_ROUNDS - 1) {
@@ -685,7 +799,28 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       }
       if (horario23Mal) {
         log('warn', `HORARIO DEL 23 MAL OTRA VEZ, SE CORRIGE A 14 A 21 (${toolContext.conversation.id}).`);
-        turn.bubbles = turn.bubbles.map(corregirHorario23);
+        turn.bubbles = turn.bubbles.map((b) => sinFechaDeHoy(corregirHorario23(conFechaDeHoy(b, hoy23))));
+      }
+      if (
+        acordado23 &&
+        !toolContext.excepcionHorario23 &&
+        /\b14\s*(?::00)?\s*(?:hs\s*)?(?:a|y|hasta)\s*(?:las\s*)?21\b/.test(textoDelTurno) &&
+        !acordadoRehecho &&
+        round < MAX_TOOL_ROUNDS - 1
+      ) {
+        acordadoRehecho = true;
+        log('warn', `PEDIDO DEL 23 CON HORA ACORDADA Y EL MENSAJE DA 14 A 21, SE REHACE (${toolContext.conversation.id}).`);
+        messages.push({ role: 'assistant', content: text });
+        messages.push({
+          role: 'user',
+          content:
+            `[nota del sistema] Ese mensaje NO se mandó. Esta clienta ya tiene el pedido #${acordado23.number} ` +
+            `para el ${acordado23.deliveryDate} a las ${acordado23.deliveryTime}, y esa hora la acordó el local. ` +
+            'No le digas que es de 14 a 21: decile que su pedido está para esa hora. Si pregunta por ' +
+            'otra cosa del horario, decile que lo consultás con el local. Para el cliente es tu primer ' +
+            'mensaje: no menciones esta nota.',
+        });
+        continue;
       }
       /*
         LO DE NAVIDAD NO LO LLEVA NUESTRO CADETE (Sofi, 22/12): se retira en el
@@ -797,7 +932,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       */
       const hablaDeDegustacion = recientes.some((t) => /degustaci/i.test(t));
       const degustacionMal = hablaDeDegustacion
-        ? mensajeConDegustacionMal(turn.bubbles.join('\n'), soloDegustacion)
+        ? mensajeConDegustacionMal(turn.bubbles.join('\n'), soloDegustacion, hoy23)
         : [];
       if (degustacionMal.length && !degustacionRehecho && round < MAX_TOOL_ROUNDS - 1) {
         degustacionRehecho = true;
@@ -812,8 +947,8 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
             '[nota del sistema] Ese mensaje NO se mandó: el Box Degustación se retira SOLO el ' +
             'miércoles 23 (de 14 a 21 hs) o el jueves 24 (de 11 a 16 hs), y le diste otro día u otra ' +
             `hora (${degustacionMal.join('; ')}). Escribilo de nuevo con eso, aunque el cliente ` +
-            'haya pedido otra cosa: aclarale con buena onda que ese box es solo el 23 o el 24 de ' +
-            '11 a 16. Para el cliente es tu primer mensaje: no pidas disculpas ni menciones esta ' +
+            'haya pedido otra cosa: aclarale con buena onda que ese box es solo el 23 (de 14 a 21) o ' +
+            'el 24 (de 11 a 16). Para el cliente es tu primer mensaje: no pidas disculpas ni menciones esta ' +
             'corrección.',
         });
         continue;
