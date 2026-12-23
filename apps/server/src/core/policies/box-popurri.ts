@@ -1,0 +1,83 @@
+/*
+  "BOX POPURRÍ" A SECAS SON DOS PRODUCTOS (Agus, 23/12/2026).
+
+  Lorena preguntó "¿Cuánto cuesta el box POPURRI?", el bot le contestó con el de
+  desayuno ($36.000), se lo cobró, y ella quería el navideño ($30.000): hubo que
+  devolverle la plata. El conocimiento ya decía "SIEMPRE preguntá cuál quiere
+  ANTES de pasar precio o tomar el pedido", y no alcanzó.
+
+  Acá se decide si todavía no se sabe cuál quiere. Solo cuando es la clienta la
+  que lo trae, sin nada que lo defina: si antes se le mostró uno de los dos, "el
+  popurrí" es ese; si mandó una foto, el modelo la ve; y si ya la atiende una
+  persona, no se mete.
+
+  Dura lo que duran las fiestas: después, "box popurrí" vuelve a ser uno solo.
+*/
+import type { Product } from '../types/domain.js';
+
+const HASTA = '2026-12-31';
+
+const plano = (s: string): string =>
+  s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+const POPURRI = /\b(?:popurr?i|popourr?i|potpourri|popurry)/;
+const LO_DEFINE =
+  /navid|desayun|pan(?:es)?\s*dulce|budin|fiestas|fin de ano|regalo empresarial|chipa|brownie|\b3[06][.,]?000\b|\b3[06]\s*mil\b|papa noel/;
+
+const YA_PEDIDO = /\b(?:hice|habia hecho|ya hice|tengo) un (?:pedido|encargo)|\bya (?:lo |la )?(?:pedi|encargue|pague)\b|\bmi pedido\b|uber eats/;
+
+interface Mensaje {
+  direction: string;
+  author: string;
+  text: string;
+  contentKind?: string;
+}
+
+export const esPopurri = (p: { name: string } | null | undefined): boolean =>
+  !!p && /^box/.test(plano(p.name)) && POPURRI.test(plano(p.name));
+
+/** ¿La clienta pidió "box popurrí" y todavía no se sabe cuál de los dos? */
+export function popurriSinDefinir(charla: Mensaje[], hoy: string): boolean {
+  if (hoy > HASTA) return false;
+  const ventana = charla.slice(-14);
+  const primera = ventana.findIndex(
+    (m) => m.direction === 'in' && POPURRI.test(plano(m.text ?? '')),
+  );
+  if (primera < 0) return false;
+  // Tiene que ser de lo que se está hablando ahora, no de hace diez mensajes.
+  const entrantes = ventana.filter((m) => m.direction === 'in');
+  if (!entrantes.slice(-3).some((m) => POPURRI.test(plano(m.text ?? '')))) return false;
+
+  if (entrantes.some((m) => LO_DEFINE.test(plano(m.text ?? '')))) return false;
+  // Habla de uno que ya pidió ("hice un pedido por Uber Eats de un box popurrí"): no hay nada que elegir.
+  if (entrantes.some((m) => YA_PEDIDO.test(plano(m.text ?? '')))) return false;
+  if (entrantes.some((m) => m.contentKind && !/^(text|audio)$/.test(m.contentKind))) return false;
+  const salientes = ventana.filter((m) => m.direction === 'out');
+  if (salientes.some((m) => POPURRI.test(plano(m.text ?? '')))) return false;
+  return !ventana.slice(primera).some((m) => m.direction === 'out' && m.author !== 'bot');
+}
+
+/** ¿El mensaje muestra los dos? Entonces está preguntando bien. */
+export function muestraLosDosPopurri(texto: string): boolean {
+  const t = plano(texto);
+  return POPURRI.test(t) && /navide/.test(t) && /desayuno/.test(t);
+}
+
+/** La pregunta, como la escribió el local, con los precios del catálogo. */
+export function preguntaPopurri(products: Product[]): string | null {
+  const suyos = products.filter(esPopurri);
+  const navideno = suyos.find((p) => /navide/.test(plano(p.name)));
+  const desayuno = suyos.find((p) => !/navide/.test(plano(p.name)));
+  if (!navideno || !desayuno) return null;
+  const precio = (p: Product) => `$${p.price.toLocaleString('es-AR')}`;
+  return (
+    'Tenemos dos Box Popurrí 😊 Cuál querés?\n\n' +
+    `🎄 Box Popurrí Navideño (${precio(navideno)}): 2 mini pan dulces (Nutella y Kinder) + 2 ` +
+    'budines rellenos (dulce de leche y Nutella)\n' +
+    `☕ Box Popurrí de desayuno (${precio(desayuno)}): budín, cookie, brownie, sandwich, cuadrado de ` +
+    'coco, conito y alfajor'
+  );
+}

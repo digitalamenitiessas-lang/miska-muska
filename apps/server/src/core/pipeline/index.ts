@@ -40,7 +40,7 @@ import {
   isOutsideBusinessHours,
   nombreDeWhatsApp,
   normalizarNombre,
-  seEncargaConAnticipacion,
+  seEncargaProducto,
 } from '../policies/rules.js';
 import { pideElNombre, yaSePidioElNombre } from '../policies/nombres.js';
 import { localHour, localToday } from '../store/db.js';
@@ -1880,7 +1880,7 @@ export class Pipeline {
         fecha y apagado no quiere decir que no se puedan hacer.
       */
       const apagadosDeMostrador = products
-        .filter((p) => !p.availableToday && !seEncargaConAnticipacion(p.category))
+        .filter((p) => !p.availableToday && !seEncargaProducto(p))
         .map((p) => ({ id: p.id, name: p.name }));
       /*
         TERMÓMETRO: nuestro cadete para algo que no es un desayuno.

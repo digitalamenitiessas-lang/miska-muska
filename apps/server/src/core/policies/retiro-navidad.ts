@@ -39,6 +39,8 @@ export function esBoxDel23(
   const nombre = sinTildes(p.name);
   if (!nombre.startsWith('box')) return false;
   if (/papa noel/.test(nombre)) return false;
+  // El Box Popurrí de DESAYUNO no es navideño (Agus, 23/12): tiene el horario de siempre.
+  if (/desayuno/.test(`${nombre} ${sinTildes(p.category ?? '')}`)) return false;
   // El Box Degustación entra (21/12): el 23 se retira como los otros, de 14 a 21.
   if (/degustaci/.test(nombre)) return true;
   const categoria = sinTildes(p.category ?? '');
@@ -234,6 +236,16 @@ export function pideOtroHorario(texto: string): boolean {
   const t = sinTildes(texto);
   if (/\b(a la|por la|de) manana\b|\btemprano\b|\bmediodia\b/.test(t)) return true;
   return horasNombradas(texto).some((h) => h < DESDE || h > HASTA);
+}
+
+/**
+ * ¿El único box del que se habla es de desayuno (Popurrí de desayuno, Requete
+ * Feliz)? Ese no tiene la franja de los navideños (Agus, 23/12).
+ */
+export function hablaSoloDeBoxDesayuno(textos: string[]): boolean {
+  const t = sinTildes(textos.join('\n'));
+  if (/navid|felices fiestas|degustaci|papa noel|box (?:de )?cookies/.test(t)) return false;
+  return /popurri (?:de )?desayuno|requete feliz|box (?:de )?desayuno/.test(t);
 }
 
 interface MensajeDeLaCharla {

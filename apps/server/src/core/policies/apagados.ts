@@ -20,10 +20,10 @@
 
   Solo cuenta lo que NO se encarga: una torta o un desayuno apagados se pueden
   encargar para otro día, y ofrecerlos así está bien (ver
-  `seEncargaConAnticipacion` en rules.ts). Una cookie o una tableta apagadas
+  `seEncargaProducto` en rules.ts). Una cookie o una tableta apagadas
   no vuelven por encargo: si hoy no hay, no hay.
 */
-import { seEncargaConAnticipacion } from './rules.js';
+import { seEncargaProducto } from './rules.js';
 import type { Product } from '../types/domain.js';
 
 const plano = (s: string): string =>
@@ -74,7 +74,7 @@ export function ofreceApagados(
   const apagados = products.filter(
     (p) =>
       !p.availableToday &&
-      !seEncargaConAnticipacion(p.category) &&
+      !seEncargaProducto(p) &&
       // Un curso no es stock del día.
       !/curso/.test(plano(`${p.category} ${p.name}`)),
   );
@@ -85,7 +85,7 @@ export function ofreceApagados(
       .map((q) => palabrasDe(q.name).join(' ')),
   );
   const hayVersionSinTacc = (p: Product) => conSinTacc.has(palabrasDe(p.name).join(' '));
-  const encargables = products.filter((q) => seEncargaConAnticipacion(q.category));
+  const encargables = products.filter((q) => seEncargaProducto(q));
   const hallados: Array<{ producto: Product; parte: string }> = [];
 
   for (const parte of partes(texto)) {

@@ -1092,6 +1092,25 @@ export const seEncargaConAnticipacion = (categoria: string): boolean =>
   SE_ENCARGA_CON_ANTICIPACION.has(claveDeCategoria(categoria));
 
 /*
+  SIN FRUTILLAS NO HAY TARTA DE FRUTILLA, NI HOY NI EL MARTES (Agus, 23/12/2026).
+
+  Una torta apagada se encarga para otro día, y por eso el bot ofreció la Tarta
+  de frutilla "para el martes sin problema". El local tuvo que desdecirlo: "no
+  tenemos stock de cosas con frutillas". Lo que falta no es la torta, es la
+  fruta, y hasta que vuelva la temporada no hay fecha posible.
+
+  Mientras esté apagado, lo de frutilla no se encarga. El día que el local lo
+  prenda en el panel vuelve a ser una torta como las demás, sin tocar nada acá.
+*/
+export const faltaLaFruta = (p: Pick<Product, 'name' | 'availableToday'>): boolean =>
+  !p.availableToday && /frutilla/i.test(p.name);
+
+/** true si ESTE producto se puede encargar para otro día. */
+export const seEncargaProducto = (
+  p: Pick<Product, 'name' | 'category' | 'availableToday'>,
+): boolean => seEncargaConAnticipacion(p.category) && !faltaLaFruta(p);
+
+/*
   Red de contención para los ítems que llegan sin categoría, que después de la
   resolución de crear_pedido son solo los declarados a medida: un SKU de campaña
   ("Box mamá", "Desayuno mamá") o algo negociado a mano. Todo lo que no resuelve
@@ -1449,7 +1468,7 @@ export function validateOrder(
   const unavailable = draft.items
     .map((i) => (i.productId ? productsById.get(i.productId) : undefined))
     .filter((p): p is Product => Boolean(p && !p.availableToday))
-    .filter((p) => paraHoy || !seEncargaConAnticipacion(p.category));
+    .filter((p) => paraHoy || !seEncargaProducto(p));
   if (unavailable.length) {
     problems.push({
       code: 'no_disponible',

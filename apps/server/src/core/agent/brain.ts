@@ -35,6 +35,7 @@ import {
   conFechaDeHoy,
   corregirHorario23,
   esBoxDel23,
+  hablaSoloDeBoxDesayuno,
   esEl23,
   horaFueraDeFranja,
   huboExcepcionDelLocal,
@@ -50,6 +51,7 @@ import {
   sacarNoHayCombos,
   vaAPedirPorApp,
 } from '../policies/lo-que-dijo-la-clienta.js';
+import { muestraLosDosPopurri, popurriSinDefinir, preguntaPopurri } from '../policies/box-popurri.js';
 import { corregirDiaCerrado, diaCorto, ofreceDiaCerrado, proximoDiaAbierto } from '../policies/dias-cerrados.js';
 import {
   corregirHorarioDegustacion,
@@ -66,7 +68,7 @@ import {
   sacarEnvioDeNavidad,
 } from '../policies/envio-navidad.js';
 import { pareceUnaPregunta } from '../policies/preguntas.js';
-import { aliasDeCursos, necesitaLasOcasionales, seEncargaConAnticipacion } from '../policies/rules.js';
+import { aliasDeCursos, faltaLaFruta, necesitaLasOcasionales, seEncargaConAnticipacion } from '../policies/rules.js';
 import { corregirDatosDePago, datosDePagoMal } from '../policies/pagos.js';
 import type { BotSettings, Product, QuickReply, StoredMessage } from '../types/domain.js';
 import {
@@ -345,6 +347,10 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
   toolContext.excepcionHorario23 = huboExcepcionDelLocal(history);
   // La fecha que la clienta escribió con día y mes: el pedido no sale con otra sin avisar.
   toolContext.fechaQueDijo = fechaQueDijoLaClienta(history, localToday());
+  const preguntaCualPopurri = popurriSinDefinir(history, localToday())
+    ? preguntaPopurri(dailyContext.products)
+    : null;
+  toolContext.popurriSinDefinir = preguntaCualPopurri !== null;
   const model = settings.model || config.openrouter.model;
 
   if (config.dryRun || !config.openrouter.apiKey) {
@@ -407,6 +413,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
   let tamanoRehecho = false;
   let appRehecho = false;
   let diaCerradoRehecho = false;
+  let popurriRehecho = false;
   let envioNavidadRehecho = false;
   let envioPropioRehecho = false;
   let pagoRehecho = false;
@@ -628,6 +635,10 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
           role: 'user',
           content:
             `[nota del sistema] Ese mensaje NO se mandó: ofrecía ${nombres}, que hoy está APAGADO ` +
+            (/frutilla/i.test(nombres)
+              ? '(no hay frutillas por temporada, tampoco para otro día; podés ofrecer algo con ' +
+                'frutos rojos o alguna de las otras tortas por encargo) '
+              : '') +
             '(no hay) y no se toma por encargo. No lo ofrezcas ni le pongas precio. Si la clienta ' +
             'pregunta por eso, decile que hoy no hay; si querés ofrecer otra cosa, que sea algo que ' +
             'figure disponible hoy en el catálogo, con su precio. Escribilo de nuevo. Para el cliente ' +
@@ -637,9 +648,17 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       }
       if (apagados.length) {
         log('warn', `OFRECE ALGO APAGADO OTRA VEZ, SE SACA (${toolContext.conversation.id}).`);
-        turn.bubbles = turn.bubbles
-          .map((b) => sacarApagados(b, dailyContext.products))
-          .filter(Boolean);
+        // Una carta pierde el renglón; un mensaje que solo ofrecía lo de frutilla
+        // ("es una belleza, la podés retirar el martes") no se arregla sacando una oración.
+        const enTexto = turn.bubbles.join('\n');
+        const soloFrutilla =
+          apagados.every((a) => faltaLaFruta(a.producto)) && (enTexto.match(/\$\s?\d/g) ?? []).length < 3;
+        turn.bubbles = soloFrutilla
+          ? [
+              'Por ahora no tenemos nada con frutillas 🙈 no es temporada. Si querés, te puedo ' +
+                'ofrecer algo con frutos rojos o cualquiera de nuestras otras tortas por encargo 🍰',
+            ]
+          : turn.bubbles.map((b) => sacarApagados(b, dailyContext.products)).filter(Boolean);
       }
       /*
         Y AL REVÉS: "hoy solo nos queda el de 1/2 kg" con el de 1/4 prendido
@@ -664,6 +683,34 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       }
       if (tamanosNegados.length) {
         log('warn', `DIJO QUE NO HAY UN TAMAÑO QUE SÍ HAY, OTRA VEZ (${toolContext.conversation.id}).`);
+      }
+      /*
+        "BOX POPURRÍ" A SECAS (Agus, 23/12): hay dos, y se pregunta cuál antes de
+        dar un precio. Se rehace una vez; si vuelve, sale la pregunta del local.
+        Ver policies/box-popurri.ts.
+      */
+      const eligioPopurri =
+        preguntaCualPopurri !== null &&
+        turn.bubbles.length > 0 &&
+        !muestraLosDosPopurri(turn.bubbles.join('\n'));
+      if (eligioPopurri && !popurriRehecho && round < MAX_TOOL_ROUNDS - 1) {
+        popurriRehecho = true;
+        log('warn', `DIO POR SENTADO CUÁL POPURRÍ, SE REHACE (${toolContext.conversation.id}).`);
+        messages.push({ role: 'assistant', content: text });
+        messages.push({
+          role: 'user',
+          content:
+            '[nota del sistema] Ese mensaje NO se mandó: pidió "box popurrí" y hay DOS distintos. ' +
+            'No elijas vos. Preguntale cuál quiere mostrando los dos, y contestá también lo demás ' +
+            'que haya preguntado, si hay algo. Usá este texto:\n' +
+            `${preguntaCualPopurri}\n` +
+            'Para el cliente es tu primer mensaje: no menciones esta nota.',
+        });
+        continue;
+      }
+      if (eligioPopurri) {
+        log('warn', `DIO POR SENTADO CUÁL POPURRÍ OTRA VEZ, SALE LA PREGUNTA (${toolContext.conversation.id}).`);
+        turn.bubbles = [preguntaCualPopurri!];
       }
       /*
         EL 25/12 Y EL 1/1 ESTÁ CERRADO (Agus, 23/12). Si el mensaje ofrece algo
@@ -759,6 +806,8 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       const recientes = [textoDelTurno, ...history.slice(-10).map((m) => m.text ?? '')];
       const soloDegustacion = hablaSoloDeDegustacion(recientes);
       const hablaDeBox23 =
+        // El box de desayuno no tiene la franja de los navideños (Agus, 23/12).
+        !hablaSoloDeBoxDesayuno(recientes) &&
         (/\bbox\b/i.test(textoDelTurno) ||
         history.slice(-10).some((m) => /\bbox\b/i.test(m.text ?? '')) ||
         pedidosDelTurno.some((o) =>

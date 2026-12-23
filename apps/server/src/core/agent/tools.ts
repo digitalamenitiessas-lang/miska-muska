@@ -73,6 +73,8 @@ export interface ToolDefinition {
 }
 
 import { diaCorto, esDiaCerrado, proximoDiaAbierto } from '../policies/dias-cerrados.js';
+import { esPopurri, preguntaPopurri } from '../policies/box-popurri.js';
+import { faltaLaFruta } from '../policies/rules.js';
 
 export interface ToolContext {
   /** El local ya le acordó a esta clienta otra hora para el 23/12: no se pisa. */
@@ -84,6 +86,8 @@ export interface ToolContext {
    */
   fechaQueDijo?: { fecha: string; cita: string } | null;
   fechaAvisada?: boolean;
+  /** Pidió "box popurrí" y no se sabe cuál de los dos: ver policies/box-popurri.ts. */
+  popurriSinDefinir?: boolean;
   repos: Repositories;
   conversation: Conversation;
   contact: Contact;
@@ -550,7 +554,9 @@ const productView = (p: Product) => ({
   // Solo si la hay: la URL no le sirve al modelo (no la puede mandar como texto)
   // y ocuparía tokens en cada búsqueda.
   tiene_foto: Boolean(p.imageUrl),
-  nota: p.notes ?? undefined,
+  nota: faltaLaFruta(p)
+    ? 'No hay frutillas por temporada: no se ofrece ni se encarga para ninguna fecha.'
+    : (p.notes ?? undefined),
 });
 
 const orderView = (o: Order) => ({
@@ -1220,6 +1226,22 @@ export async function executeTool(
                 'Preguntale si lo quiere para el 23 o para el 24, y volvé a cargarlo con esa fecha.',
             };
           }
+        }
+
+        // "Box popurrí" a secas: hay que saber cuál antes de cargarlo. Ver policies/box-popurri.ts.
+        if (
+          !ctx.forzado &&
+          ctx.popurriSinDefinir &&
+          items.some((i) => esPopurri(productsById.get(i.productId ?? '')))
+        ) {
+          log('warn', `POPURRÍ SIN DEFINIR, NO SE CARGA (${ctx.conversation.id})`);
+          return {
+            ok: false,
+            error:
+              'No cargué el pedido: pidió "box popurrí" y hay DOS, el Navideño y el de desayuno. ' +
+              'No elijas vos ni pases el alias: preguntale cuál quiere, así:\n' +
+              (preguntaPopurri([...productsById.values()]) ?? ''),
+          };
         }
 
         /*

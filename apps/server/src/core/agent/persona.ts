@@ -31,6 +31,7 @@ import {
   POLICY_PROSE,
   POLICY_PROSE_OCASIONAL,
   horaDeApertura,
+  faltaLaFruta,
   seEncargaConAnticipacion,
   proximaHoraDePedidos,
   sePuedenTomarPedidos,
@@ -679,7 +680,11 @@ export function buildDailyContext(input: DailyContextInput): string {
       fecha deja a alguien esperando algo que nadie va a preparar.
     */
     const marca = (p: Product) =>
-      seEncargaConAnticipacion(p.category) ? '' : ' [no se encarga]';
+      faltaLaFruta(p)
+        ? ' [no hay frutillas por temporada: NO se ofrece ni se encarga para ninguna fecha]'
+        : seEncargaConAnticipacion(p.category)
+          ? ''
+          : ' [no se encarga]';
     /*
       SIN PRECIOS: están en el catálogo completo, que va en el bloque cacheado.
 
