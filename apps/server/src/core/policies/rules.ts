@@ -1108,18 +1108,21 @@ export const faltaLaFruta = (p: Pick<Product, 'name' | 'availableToday'>): boole
 /*
   EL POPURRÍ NAVIDEÑO APAGADO ESTÁ AGOTADO (Agus y Sofi, 24/12): "yo ya lo
   desactivé y lo sigue ofreciendo". Un box apagado se encarga para otro día, y
-  de este no va a haber más. Si lo prenden en el panel, vuelve a ser como los demás.
+  de este no va a haber más. Igual el Box Papá Noel (Agus, 24/12: "eliminalo
+  también, ya no hay stock"). Si lo prenden en el panel, vuelve a ser como los demás.
 */
-export const seAgotoElPopurri = (
+export const seAgoto = (
   p: Pick<Product, 'name' | 'category' | 'availableToday'>,
 ): boolean =>
-  !p.availableToday && /popurr/i.test(p.name) && !/desayuno/i.test(`${p.name} ${p.category}`);
+  !p.availableToday &&
+  /popurr|^box pap[aá] noel/i.test(p.name.trim()) &&
+  !/desayuno/i.test(`${p.name} ${p.category}`);
 
 /** true si ESTE producto se puede encargar para otro día. */
 export const seEncargaProducto = (
   p: Pick<Product, 'name' | 'category' | 'availableToday'>,
 ): boolean =>
-  seEncargaConAnticipacion(p.category) && !faltaLaFruta(p) && !seAgotoElPopurri(p);
+  seEncargaConAnticipacion(p.category) && !faltaLaFruta(p) && !seAgoto(p);
 
 /*
   Red de contención para los ítems que llegan sin categoría, que después de la

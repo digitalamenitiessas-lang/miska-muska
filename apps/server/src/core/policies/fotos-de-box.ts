@@ -23,6 +23,7 @@
   - Nada si la charla ya tiene un pedido: a esa altura la foto llega tarde.
 */
 import type { Product, StoredMessage } from '../types/domain.js';
+import { seAgoto } from './rules.js';
 
 /** La categoría del catálogo donde viven los box navideños. */
 const CATEGORIA_NAVIDAD = /navidad/i;
@@ -73,6 +74,8 @@ export function fotosDeBoxQueFaltan(input: FotosDeBoxInput): Product[] {
       (p) =>
         CATEGORIA_NAVIDAD.test(String(p.category)) &&
         /^box\b/i.test(p.name.trim()) &&
+        // "El Popurrí se agotó" lo nombra, y salía su flyer con el precio (24/12).
+        !seAgoto(p) &&
         !!p.imageUrl,
     )
     .map((p) => ({ p, nombre: nombreBuscable(p.name), pos: -1 }))

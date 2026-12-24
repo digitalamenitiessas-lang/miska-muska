@@ -14,7 +14,7 @@
   Dura lo que duran las fiestas: después, "box popurrí" vuelve a ser uno solo.
 */
 import type { Product } from '../types/domain.js';
-import { seAgotoElPopurri } from './rules.js';
+import { seAgoto } from './rules.js';
 
 const HASTA = '2026-12-31';
 
@@ -70,14 +70,48 @@ export function muestraLosDosPopurri(texto: string): boolean {
 const NIEGA = /agotad|se agoto|\bya no\b|\bno (?:nos |te )?(?:hay|queda|quedan|quedo|tenemos)\b|sin stock/;
 
 /**
- * Con el Popurrí Navideño agotado, ¿el mensaje lo nombra sin decir que no hay?
+ * Con el Popurrí Navideño o el Papá Noel agotados, ¿el mensaje los nombra sin decir que no hay?
  * Lo nombra en una lista, lo ofrece, le pone hora de retiro: todo eso es venderlo.
  */
-export function nombraElPopurriAgotado(texto: string, products: Product[]): boolean {
-  if (!products.some((p) => seAgotoElPopurri(p))) return false;
+export function nombraAlgoAgotado(texto: string, products: Product[]): boolean {
+  const agotados = products.filter((p) => seAgoto(p));
   const partes = plano(texto).split(/\n+|(?<=[.!?])\s+/);
-  const lo = (t: string) => POPURRI.test(t) && /navide/.test(t);
-  return partes.some(lo) && !partes.some((t, i) => (lo(t) || lo(partes[i - 1] ?? '')) && NIEGA.test(t));
+  const sinDecirlo = (lo: (t: string) => boolean) =>
+    partes.some(lo) && !partes.some((t, i) => (lo(t) || lo(partes[i - 1] ?? '')) && NIEGA.test(t));
+  return (
+    (agotados.some(esPopurri) && sinDecirlo((t) => POPURRI.test(t) && /navide/.test(t))) ||
+    (agotados.some((p) => !esPopurri(p)) && sinDecirlo((t) => /\bbox (?:de )?papa noel\b/.test(t)))
+  );
+}
+
+/**
+ * Lo que se contesta cuando piden un box agotado, como lo dijo Agus (audio, 24/12):
+ * "ese se agotó, pero te ofrezco los últimos box Felices Fiestas que nos quedan".
+ * El Degustación no: "que ofrezca el Felices Fiestas".
+ */
+export function fraseDeAgotado(cual: string, products: Product[]): string {
+  const ff = products.find((p) => p.availableToday && /^box felices fiestas/.test(plano(p.name)));
+  if (!ff) return `El ${cual} se agotó 🙈`;
+  return (
+    `El ${cual} se agotó 🙈 pero te ofrezco los últimos Box Felices Fiestas que nos quedan 🎄 ` +
+    `Sale $${ff.price.toLocaleString('es-AR')} y trae 3 mini pan dulces rellenos (Nutella, Kinder y ` +
+    'dulce de leche), 2 budines rellenos (dulce de leche y Nutella), 1 shot de frutos rojos, 1 alfajor ' +
+    'y 1 cookie de Mantecol. Te guardo uno?'
+  );
+}
+
+/** ¿Le dice que el Popurrí se agotó sin ofrecerle el Felices Fiestas, o le ofrece el Degustación? */
+export function agotadoSinOfrecerFelices(
+  texto: string,
+  ultimosDeLaClienta: string[],
+  products: Product[],
+): boolean {
+  if (!products.some((p) => p.availableToday && /^box felices fiestas/.test(plano(p.name)))) return false;
+  const dijo = plano(ultimosDeLaClienta.join('\n'));
+  if (!POPURRI.test(dijo) || /desayuno|degustaci/.test(dijo)) return false;
+  const t = plano(texto);
+  if (!/se agoto|agotad/.test(t)) return false;
+  return !/felices fiestas/.test(t) || /degustaci/.test(t);
 }
 
 /** La pregunta, como la escribió el local, con los precios del catálogo. */
@@ -87,17 +121,10 @@ export function preguntaPopurri(products: Product[]): string | null {
   const desayuno = suyos.find((p) => !/navide/.test(plano(p.name)));
   if (!navideno || !desayuno) return null;
   const precio = (p: Product) => `$${p.price.toLocaleString('es-AR')}`;
-  // Agotado (24/12): no hay nada que elegir. Se dice y se ofrece lo que sí hay.
-  if (seAgotoElPopurri(navideno)) {
-    const otros = products
-      .filter((p) => p.availableToday && /^box (felices fiestas|degustaci)/.test(plano(p.name)))
-      .map((p) => `🎁 ${p.name} (${precio(p)})`);
-    return (
-      'El Box Popurrí Navideño se agotó 🙈' +
-      (otros.length ? ` Para Navidad nos queda:\n\n${otros.join('\n')}` : '') +
-      (desayuno.availableToday ? `\n\n☕ Y si buscabas el de desayuno, está el Box Popurrí de desayuno (${precio(desayuno)})` : '') +
-      '\n\nCuál te gustaría?'
-    );
+  // Agotado (24/12): no hay nada que elegir. Se dice y se ofrece el Felices Fiestas.
+  if (seAgoto(navideno)) {
+    return `${fraseDeAgotado('Box Popurrí Navideño', products)}` +
+      (desayuno.availableToday ? '\n\nY si buscabas el Box Popurrí de desayuno, avisame 😊' : '');
   }
   return (
     'Tenemos dos Box Popurrí 😊 Cuál querés?\n\n' +

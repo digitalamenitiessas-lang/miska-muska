@@ -1,5 +1,5 @@
 /** Prueba que el Popurrí Navideño apagado no se ofrezca. */
-import { nombraElPopurriAgotado as n, preguntaPopurri } from '../src/core/policies/box-popurri.ts';
+import { nombraAlgoAgotado as n, preguntaPopurri } from '../src/core/policies/box-popurri.ts';
 import { seEncargaProducto } from '../src/core/policies/rules.ts';
 const box = (name: string, price: number, availableToday: boolean, category = 'Navidad y Año Nuevo') => ({ id: name, name, price, availableToday, category }) as never;
 const off = [box('Box Popurrí Navideño', 30000, false), box('Box popurrí desayuno', 36000, true, 'Desayunos'), box('Box Felices Fiestas', 45000, true), box('Box Degustación', 48000, true)];

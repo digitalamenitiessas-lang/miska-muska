@@ -33,7 +33,7 @@ import {
   notaDeUsoMensajeRapido,
   proximaHoraDePedidos,
   sePuedenTomarPedidos,
-  seAgotoElPopurri,
+  seAgoto,
   validateOrder,
   type OrderDraft,
 } from '../policies/rules.js';
@@ -67,6 +67,7 @@ import {
   esPopurriNavideno,
   popurriSinStockHoy,
 } from '../policies/popurri-manana.js';
+import { esPanDulce, fechaMalDePanDulce } from '../policies/pan-dulce.js';
 import { llegoComprobante } from '../policies/comprobantes.js';
 import { localMinutes, localToday } from '../store/db.js';
 import { renderQuickReply } from './persona.js';
@@ -564,7 +565,7 @@ const productView = (p: Product) => ({
   // Solo si la hay: la URL no le sirve al modelo (no la puede mandar como texto)
   // y ocuparía tokens en cada búsqueda.
   tiene_foto: Boolean(p.imageUrl),
-  nota: seAgotoElPopurri(p)
+  nota: seAgoto(p)
     ? 'SE AGOTÓ: no se ofrece ni se encarga para ninguna fecha, y no se manda su foto.'
     : faltaLaFruta(p)
     ? 'No hay frutillas por temporada: no se ofrece ni se encarga para ninguna fecha.'
@@ -1276,22 +1277,40 @@ export async function executeTool(
           };
         }
 
+        // Pan dulces por encargo: solo el 29, 30 o 31 (Agus, 24/12). Ver policies/pan-dulce.ts.
+        if (
+          !ctx.forzado &&
+          fechaMalDePanDulce(draft.deliveryDate, localToday()) &&
+          items.some((i) => esPanDulce(productsById.get(i.productId ?? '')))
+        ) {
+          log('warn', `PAN DULCE PARA ${draft.deliveryDate}, NO SE CARGA (${ctx.conversation.id})`);
+          return {
+            ok: false,
+            error:
+              'No cargué el pedido: los pan dulces se encargan SOLO para el martes 29, miércoles 30 o ' +
+              'jueves 31 de diciembre. No pases el alias. Decíselo y preguntale cuál de esos días le sirve.',
+          };
+        }
+
         // Agotado no se carga para ninguna fecha; el que ya lo tenía pedido, sigue igual.
         if (
           !ctx.forzado &&
           items.some((i) => {
             const p = productsById.get(i.productId ?? '');
-            return !!p && seAgotoElPopurri(p);
+            return !!p && seAgoto(p);
           }) &&
-          !abierto?.items.some((i) => esPopurriNavideno(productsById.get(i.productId ?? '')))
+          !abierto?.items.some((i) => {
+            const p = productsById.get(i.productId ?? '');
+            return !!p && seAgoto(p);
+          })
         ) {
-          log('warn', `POPURRÍ NAVIDEÑO AGOTADO, NO SE CARGA (${ctx.conversation.id})`);
+          log('warn', `BOX AGOTADO, NO SE CARGA (${ctx.conversation.id})`);
           return {
             ok: false,
             error:
-              'No cargué el pedido: el Box Popurrí Navideño SE AGOTÓ, no hay para hoy ni para otro ' +
-              'día. No pases el alias. Decile con buena onda que se agotó y ofrecele los box ' +
-              'navideños que figuran disponibles hoy, con su precio.',
+              `No cargué el pedido: ${items.map((i) => productsById.get(i.productId ?? '')).filter((p) => p && seAgoto(p)).map((p) => p!.name).join(' y ')} ` +
+              'SE AGOTÓ, no hay para hoy ni para otro día. No pases el alias. Decile con buena onda que ' +
+              'se agotó y que le ofrecés los últimos Box Felices Fiestas que quedan, con su precio y su foto.',
           };
         }
 
@@ -2417,14 +2436,14 @@ export async function executeTool(
           };
         }
         // Agotado: la foto es un flyer con el precio, y mandarla es ofrecerlo (Agus, 24/12).
-        if (!cursoId && seAgotoElPopurri(item as Product)) {
+        if (!cursoId && seAgoto(item as Product)) {
           log('warn', `FOTO DEL POPURRÍ AGOTADO, NO SE MANDA (${ctx.conversation.id})`);
           return {
             ok: false,
             error:
-              'No se mandó: el Box Popurrí Navideño SE AGOTÓ y no se toma para ninguna fecha. No lo ' +
-              'nombres entre las opciones. Si la clienta lo pidió, decile que se agotó y ofrecele los ' +
-              'box navideños que figuran disponibles hoy.',
+              `No se mandó: ${(item as Product).name} SE AGOTÓ y no se toma para ninguna fecha. No lo ` +
+              'nombres entre las opciones. Si la clienta lo pidió, decile que se agotó y que le ofrecés ' +
+              'los últimos Box Felices Fiestas que quedan, y mandá la foto de ese.',
           };
         }
         const producto = item as { name: string; id: string; imageUrl: string | null };

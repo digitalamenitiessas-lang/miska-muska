@@ -32,13 +32,14 @@ import {
   POLICY_PROSE_OCASIONAL,
   horaDeApertura,
   faltaLaFruta,
-  seAgotoElPopurri,
+  seAgoto,
   seEncargaConAnticipacion,
   proximaHoraDePedidos,
   sePuedenTomarPedidos,
 } from '../policies/rules.js';
 import { localToday } from '../store/db.js';
 import { ventaNocturnaNavidadActiva } from '../policies/venta-nocturna-navidad.js';
+import { esPanDulce } from '../policies/pan-dulce.js';
 import { esPopurriNavideno, popurriSinStockHoy } from '../policies/popurri-manana.js';
 import { avisoDiasCerrados } from '../policies/dias-cerrados.js';
 import { normalizeWriting } from '../policies/writing.js';
@@ -685,8 +686,10 @@ export function buildDailyContext(input: DailyContextInput): string {
       popurriSinStockHoy() && esPopurriNavideno(p)
         ? ' [HOY ya no hay stock. SÍ se toma y se cobra directo para mañana jueves 24, retiro de 9 a 16 hs, ' +
           'sin consultar con nadie. Decile las dos cosas juntas]'
-        : seAgotoElPopurri(p)
-          ? ' [SE AGOTÓ: no se ofrece, no se encarga para ninguna fecha y no se manda su foto. Quien ya lo tenía encargado lo retira igual]'
+        : seAgoto(p)
+          ? ' [SE AGOTÓ, no hay más: no se ofrece, no se encarga para ninguna fecha y no se manda su foto. Quien ya lo tenía encargado lo retira igual]'
+        : esPanDulce(p) && localToday() <= '2026-12-31'
+          ? ' [hoy no hay; se encarga SOLO para el 29, 30 o 31 de diciembre, ninguna otra fecha]'
         : faltaLaFruta(p)
         ? ' [no hay frutillas por temporada: NO se ofrece ni se encarga para ninguna fecha]'
         : seEncargaConAnticipacion(p.category)

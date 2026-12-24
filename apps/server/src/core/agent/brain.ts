@@ -60,7 +60,8 @@ import {
   sacarNoHayCombos,
   vaAPedirPorApp,
 } from '../policies/lo-que-dijo-la-clienta.js';
-import { muestraLosDosPopurri, nombraElPopurriAgotado, popurriSinDefinir, preguntaPopurri } from '../policies/box-popurri.js';
+import { corregirDiaPanDulce, panDulceCualquierDia } from '../policies/pan-dulce.js';
+import { agotadoSinOfrecerFelices, fraseDeAgotado, muestraLosDosPopurri, nombraAlgoAgotado, popurriSinDefinir, preguntaPopurri } from '../policies/box-popurri.js';
 import { corregirDiaCerrado, diaCorto, ofreceDiaCerrado, proximoDiaAbierto } from '../policies/dias-cerrados.js';
 import {
   corregirHorarioDegustacion,
@@ -77,7 +78,7 @@ import {
   sacarEnvioDeNavidad,
 } from '../policies/envio-navidad.js';
 import { pareceUnaPregunta } from '../policies/preguntas.js';
-import { aliasDeCursos, faltaLaFruta, seAgotoElPopurri, necesitaLasOcasionales, seEncargaConAnticipacion } from '../policies/rules.js';
+import { aliasDeCursos, faltaLaFruta, seAgoto, necesitaLasOcasionales, seEncargaConAnticipacion } from '../policies/rules.js';
 import { corregirDatosDePago, datosDePagoMal } from '../policies/pagos.js';
 import type { BotSettings, Product, QuickReply, StoredMessage } from '../types/domain.js';
 import {
@@ -713,7 +714,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
         messages.push({
           role: 'user',
           content:
-            (dailyContext.products.some((p) => seAgotoElPopurri(p))
+            (dailyContext.products.some((p) => seAgoto(p))
               ? '[nota del sistema] Ese mensaje NO se mandó: pidió "box popurrí", hay DOS y el Navideño ' +
                 'se agotó. Decile eso y mostrale lo que sí hay, y contestá también lo demás que haya ' +
                 'preguntado. Usá este texto:\n'
@@ -735,27 +736,44 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
         vuelve, sale la frase del local. A quien ya lo tiene pedido no se le toca.
       */
       const yaLoTiene = [...dailyContext.openOrders, toolContext.effects.createdOrder].some((o) =>
-        o?.items.some((i) => esPopurriNavideno({ name: i.description })),
+        o?.items.some((i) => /popurr.*navide|pap[aá] noel/i.test(i.description)),
       );
-      const popurriAgotado =
-        !yaLoTiene && nombraElPopurriAgotado(turn.bubbles.join('\n'), dailyContext.products);
-      if (popurriAgotado && !popurriAgotadoRehecho && round < MAX_TOOL_ROUNDS - 1) {
+      const textoAgotado = turn.bubbles.join('\n');
+      const ofreceAgotado = !yaLoTiene && nombraAlgoAgotado(textoAgotado, dailyContext.products);
+      // Pidió el Popurrí: se ofrece el Felices Fiestas, no el Degustación (Agus, audio del 24/12).
+      const faltaFelices =
+        !yaLoTiene &&
+        agotadoSinOfrecerFelices(
+          textoAgotado,
+          history.filter((m) => m.direction === 'in').slice(-2).map((m) => m.text ?? ''),
+          dailyContext.products,
+        );
+      const cualAgotado = /pap[aá] noel/i.test(textoAgotado) ? 'Box Papá Noel' : 'Box Popurrí Navideño';
+      if ((ofreceAgotado || faltaFelices) && !popurriAgotadoRehecho && round < MAX_TOOL_ROUNDS - 1) {
         popurriAgotadoRehecho = true;
-        log('warn', `OFRECE EL POPURRÍ AGOTADO, SE REHACE (${toolContext.conversation.id}).`);
+        log('warn', `${ofreceAgotado ? 'OFRECE UN BOX AGOTADO' : 'AGOTADO SIN OFRECER EL FELICES FIESTAS'}, SE REHACE (${toolContext.conversation.id}).`);
         messages.push({ role: 'assistant', content: text });
         messages.push({
           role: 'user',
           content:
-            '[nota del sistema] Ese mensaje NO se mandó: nombraba el Box Popurrí Navideño como si ' +
-            'hubiera, y SE AGOTÓ (ni para hoy ni para encargar). Sacalo de las opciones. Si la ' +
-            'clienta lo pidió, decile que se agotó y ofrecele los box navideños disponibles hoy. ' +
+            (ofreceAgotado
+              ? `[nota del sistema] Ese mensaje NO se mandó: nombraba el ${cualAgotado} como si hubiera, y SE ` +
+                'AGOTÓ (ni para hoy ni para encargar). Sacalo de las opciones. Si la clienta lo pidió, usá este texto: '
+              : '[nota del sistema] Ese mensaje NO se mandó: cuando piden el Popurrí Navideño hay que decir que ' +
+                'se agotó y ofrecer los últimos Box Felices Fiestas (no el Degustación). Usá este texto: ') +
+            `"${fraseDeAgotado(cualAgotado, dailyContext.products)}". Contestá también lo demás que haya preguntado. ` +
             'Para el cliente es tu primer mensaje: no pidas disculpas ni menciones esta nota.',
         });
         continue;
       }
-      if (popurriAgotado) {
-        log('warn', `OFRECE EL POPURRÍ AGOTADO OTRA VEZ, SALE LA FRASE DEL LOCAL (${toolContext.conversation.id}).`);
-        turn.bubbles = [preguntaPopurri(dailyContext.products) ?? 'El Box Popurrí Navideño se agotó 🙈'];
+      if (ofreceAgotado) {
+        log('warn', `OFRECE UN BOX AGOTADO OTRA VEZ, SALE LA FRASE DEL LOCAL (${toolContext.conversation.id}).`);
+        turn.bubbles = [fraseDeAgotado(cualAgotado, dailyContext.products)];
+      }
+      // Los pan dulces se encargan solo para el 29, 30 o 31 (Agus, 24/12).
+      if (panDulceCualquierDia(turn.bubbles.join('\n'), localToday())) {
+        log('warn', `PAN DULCE PARA CUALQUIER DÍA, SE CORRIGE A 29/30/31 (${toolContext.conversation.id}).`);
+        turn.bubbles = turn.bubbles.map(corregirDiaPanDulce);
       }
       /*
         EL 25/12 Y EL 1/1 ESTÁ CERRADO (Agus, 23/12). Si el mensaje ofrece algo
@@ -800,7 +818,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
             '[nota del sistema] Ese mensaje NO se mandó: le dijiste que no hay combos. Cuando una ' +
             'clienta dice "combo", "cajita" o "kit" casi siempre habla de uno de nuestros BOX (y el pote ' +
             'de helado + cookie también es un combo): ' +
-            `${listaDeBox(dailyContext.products.filter((p) => !seAgotoElPopurri(p)), seEncargaConAnticipacion) || 'los box del catálogo'}. ` +
+            `${listaDeBox(dailyContext.products.filter((p) => !seAgoto(p)), seEncargaConAnticipacion) || 'los box del catálogo'}. ` +
             'Fijate por el precio que nombra, lo que dice que trae o la foto cuál es, y ofrecéselo con ' +
             'su precio. Si no queda claro cuál, preguntale cuál de esos es. No digas que no hay ' +
             'combos. Para el cliente es tu primer mensaje: no menciones esta nota.',
