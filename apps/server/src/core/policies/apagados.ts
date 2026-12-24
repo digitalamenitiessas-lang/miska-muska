@@ -49,7 +49,7 @@ const mismaPalabra = (buscada: string, dicha: string): boolean =>
   dicha === buscada || dicha === `${buscada}s` || dicha === `${buscada}es`;
 
 const NIEGA =
-  /\bno (nos |la |lo |las |los )?(tenemos|hay|queda|quedan|quedo|quedaron|contamos|esta|estan|tengo|hacemos|sale|salen)\b|\bagotad|\bsin stock\b|\bapagad|\bse (nos )?(termino|terminaron|acabo|acabaron)\b|\bya no\b|\bno disponible|\bno estan? disponible/;
+  /\bno (nos |la |lo |las |los )?(tenemos|hay|queda|quedan|quedo|quedaron|contamos|esta|estan|tengo|hacemos|sale|salen)\b|\bagotad|\bse agoto\b|\bsin stock\b|\bapagad|\bse (nos )?(termino|terminaron|acabo|acabaron)\b|\bya no\b|\bno disponible|\bno estan? disponible/;
 
 const OFRECE =
   /\$\s?\d|\b(tenemos|hay|queda|quedan|te ofrezco|te recomiendo|te puedo ofrecer|podes llevar|esta disponible|estan disponibles)\b/;

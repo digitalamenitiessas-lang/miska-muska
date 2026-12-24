@@ -32,6 +32,7 @@ import {
   POLICY_PROSE_OCASIONAL,
   horaDeApertura,
   faltaLaFruta,
+  seAgotoElPopurri,
   seEncargaConAnticipacion,
   proximaHoraDePedidos,
   sePuedenTomarPedidos,
@@ -554,8 +555,7 @@ export function buildDailyContext(input: DailyContextInput): string {
         'como de día: datos, crear_pedido, alias. Respetá los días y horarios de cada box.\n' +
         '- Si lo quiere para mañana ANTES DE LAS 11 (o no sabe la hora), eso no lo confirmás: ' +
         'ofrecele desde las 11 en adelante, y si necesita más temprano decile que a la mañana ' +
-        'el local le confirma si llega. La excepción es el Box Popurrí Navideño: ese se toma y se ' +
-        'cobra directo para el jueves 24 desde las 9.\n' +
+        'el local le confirma si llega.\n' +
         '- No prometas nada para ahora: el local está cerrado.\n' +
         `- Lo que NO es de Navidad no se toma de noche: contestá lo que pregunte y decile que a ` +
         `las ${retoma} alguien del local se lo toma. No cargues el pedido ni pases el alias para eso.`,
@@ -685,6 +685,8 @@ export function buildDailyContext(input: DailyContextInput): string {
       popurriSinStockHoy() && esPopurriNavideno(p)
         ? ' [HOY ya no hay stock. SÍ se toma y se cobra directo para mañana jueves 24, retiro de 9 a 16 hs, ' +
           'sin consultar con nadie. Decile las dos cosas juntas]'
+        : seAgotoElPopurri(p)
+          ? ' [SE AGOTÓ: no se ofrece, no se encarga para ninguna fecha y no se manda su foto. Quien ya lo tenía encargado lo retira igual]'
         : faltaLaFruta(p)
         ? ' [no hay frutillas por temporada: NO se ofrece ni se encarga para ninguna fecha]'
         : seEncargaConAnticipacion(p.category)

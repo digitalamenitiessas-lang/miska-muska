@@ -33,6 +33,7 @@ import {
   notaDeUsoMensajeRapido,
   proximaHoraDePedidos,
   sePuedenTomarPedidos,
+  seAgotoElPopurri,
   validateOrder,
   type OrderDraft,
 } from '../policies/rules.js';
@@ -563,7 +564,9 @@ const productView = (p: Product) => ({
   // Solo si la hay: la URL no le sirve al modelo (no la puede mandar como texto)
   // y ocuparía tokens en cada búsqueda.
   tiene_foto: Boolean(p.imageUrl),
-  nota: faltaLaFruta(p)
+  nota: seAgotoElPopurri(p)
+    ? 'SE AGOTÓ: no se ofrece ni se encarga para ninguna fecha, y no se manda su foto.'
+    : faltaLaFruta(p)
     ? 'No hay frutillas por temporada: no se ofrece ni se encarga para ninguna fecha.'
     : (p.notes ?? undefined),
 });
@@ -1270,6 +1273,25 @@ export async function executeTool(
               'para hoy. Decile que hoy no queda, pero que se lo tomás para mañana jueves 24, con ' +
               'retiro de 9 a 16 hs, y preguntale si le sirve. Si dice que sí, cargalo con fecha ' +
               '2026-12-24 y cobralo como siempre, sin consultar a nadie.',
+          };
+        }
+
+        // Agotado no se carga para ninguna fecha; el que ya lo tenía pedido, sigue igual.
+        if (
+          !ctx.forzado &&
+          items.some((i) => {
+            const p = productsById.get(i.productId ?? '');
+            return !!p && seAgotoElPopurri(p);
+          }) &&
+          !abierto?.items.some((i) => esPopurriNavideno(productsById.get(i.productId ?? '')))
+        ) {
+          log('warn', `POPURRÍ NAVIDEÑO AGOTADO, NO SE CARGA (${ctx.conversation.id})`);
+          return {
+            ok: false,
+            error:
+              'No cargué el pedido: el Box Popurrí Navideño SE AGOTÓ, no hay para hoy ni para otro ' +
+              'día. No pases el alias. Decile con buena onda que se agotó y ofrecele los box ' +
+              'navideños que figuran disponibles hoy, con su precio.',
           };
         }
 
@@ -2392,6 +2414,17 @@ export async function executeTool(
             error:
               `No existe "${cursoId || productoId}". Buscalo con ` +
               `${cursoId ? 'buscar_cursos' : 'buscar_catalogo'} y usá el id que devuelve.`,
+          };
+        }
+        // Agotado: la foto es un flyer con el precio, y mandarla es ofrecerlo (Agus, 24/12).
+        if (!cursoId && seAgotoElPopurri(item as Product)) {
+          log('warn', `FOTO DEL POPURRÍ AGOTADO, NO SE MANDA (${ctx.conversation.id})`);
+          return {
+            ok: false,
+            error:
+              'No se mandó: el Box Popurrí Navideño SE AGOTÓ y no se toma para ninguna fecha. No lo ' +
+              'nombres entre las opciones. Si la clienta lo pidió, decile que se agotó y ofrecele los ' +
+              'box navideños que figuran disponibles hoy.',
           };
         }
         const producto = item as { name: string; id: string; imageUrl: string | null };

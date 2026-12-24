@@ -60,7 +60,7 @@ import {
   sacarNoHayCombos,
   vaAPedirPorApp,
 } from '../policies/lo-que-dijo-la-clienta.js';
-import { muestraLosDosPopurri, popurriSinDefinir, preguntaPopurri } from '../policies/box-popurri.js';
+import { muestraLosDosPopurri, nombraElPopurriAgotado, popurriSinDefinir, preguntaPopurri } from '../policies/box-popurri.js';
 import { corregirDiaCerrado, diaCorto, ofreceDiaCerrado, proximoDiaAbierto } from '../policies/dias-cerrados.js';
 import {
   corregirHorarioDegustacion,
@@ -77,7 +77,7 @@ import {
   sacarEnvioDeNavidad,
 } from '../policies/envio-navidad.js';
 import { pareceUnaPregunta } from '../policies/preguntas.js';
-import { aliasDeCursos, faltaLaFruta, necesitaLasOcasionales, seEncargaConAnticipacion } from '../policies/rules.js';
+import { aliasDeCursos, faltaLaFruta, seAgotoElPopurri, necesitaLasOcasionales, seEncargaConAnticipacion } from '../policies/rules.js';
 import { corregirDatosDePago, datosDePagoMal } from '../policies/pagos.js';
 import type { BotSettings, Product, QuickReply, StoredMessage } from '../types/domain.js';
 import {
@@ -421,6 +421,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
   let degustacionRehecho = false;
   let acordadoRehecho = false;
   let popurriHoyRehecho = false;
+  let popurriAgotadoRehecho = false;
   let combosRehecho = false;
   let tamanoRehecho = false;
   let appRehecho = false;
@@ -712,9 +713,13 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
         messages.push({
           role: 'user',
           content:
-            '[nota del sistema] Ese mensaje NO se mandó: pidió "box popurrí" y hay DOS distintos. ' +
-            'No elijas vos. Preguntale cuál quiere mostrando los dos, y contestá también lo demás ' +
-            'que haya preguntado, si hay algo. Usá este texto:\n' +
+            (dailyContext.products.some((p) => seAgotoElPopurri(p))
+              ? '[nota del sistema] Ese mensaje NO se mandó: pidió "box popurrí", hay DOS y el Navideño ' +
+                'se agotó. Decile eso y mostrale lo que sí hay, y contestá también lo demás que haya ' +
+                'preguntado. Usá este texto:\n'
+              : '[nota del sistema] Ese mensaje NO se mandó: pidió "box popurrí" y hay DOS distintos. ' +
+                'No elijas vos. Preguntale cuál quiere mostrando los dos, y contestá también lo demás ' +
+                'que haya preguntado, si hay algo. Usá este texto:\n') +
             `${preguntaCualPopurri}\n` +
             'Para el cliente es tu primer mensaje: no menciones esta nota.',
         });
@@ -723,6 +728,34 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       if (eligioPopurri) {
         log('warn', `DIO POR SENTADO CUÁL POPURRÍ OTRA VEZ, SALE LA PREGUNTA (${toolContext.conversation.id}).`);
         turn.bubbles = [preguntaCualPopurri!];
+      }
+      /*
+        EL POPURRÍ NAVIDEÑO SE AGOTÓ (Agus, 24/12): "ya lo desactivé y lo sigue
+        ofreciendo". Si el mensaje lo nombra sin decir que no hay, se rehace; si
+        vuelve, sale la frase del local. A quien ya lo tiene pedido no se le toca.
+      */
+      const yaLoTiene = [...dailyContext.openOrders, toolContext.effects.createdOrder].some((o) =>
+        o?.items.some((i) => esPopurriNavideno({ name: i.description })),
+      );
+      const popurriAgotado =
+        !yaLoTiene && nombraElPopurriAgotado(turn.bubbles.join('\n'), dailyContext.products);
+      if (popurriAgotado && !popurriAgotadoRehecho && round < MAX_TOOL_ROUNDS - 1) {
+        popurriAgotadoRehecho = true;
+        log('warn', `OFRECE EL POPURRÍ AGOTADO, SE REHACE (${toolContext.conversation.id}).`);
+        messages.push({ role: 'assistant', content: text });
+        messages.push({
+          role: 'user',
+          content:
+            '[nota del sistema] Ese mensaje NO se mandó: nombraba el Box Popurrí Navideño como si ' +
+            'hubiera, y SE AGOTÓ (ni para hoy ni para encargar). Sacalo de las opciones. Si la ' +
+            'clienta lo pidió, decile que se agotó y ofrecele los box navideños disponibles hoy. ' +
+            'Para el cliente es tu primer mensaje: no pidas disculpas ni menciones esta nota.',
+        });
+        continue;
+      }
+      if (popurriAgotado) {
+        log('warn', `OFRECE EL POPURRÍ AGOTADO OTRA VEZ, SALE LA FRASE DEL LOCAL (${toolContext.conversation.id}).`);
+        turn.bubbles = [preguntaPopurri(dailyContext.products) ?? 'El Box Popurrí Navideño se agotó 🙈'];
       }
       /*
         EL 25/12 Y EL 1/1 ESTÁ CERRADO (Agus, 23/12). Si el mensaje ofrece algo
@@ -767,7 +800,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
             '[nota del sistema] Ese mensaje NO se mandó: le dijiste que no hay combos. Cuando una ' +
             'clienta dice "combo", "cajita" o "kit" casi siempre habla de uno de nuestros BOX (y el pote ' +
             'de helado + cookie también es un combo): ' +
-            `${listaDeBox(dailyContext.products, seEncargaConAnticipacion) || 'los box del catálogo'}. ` +
+            `${listaDeBox(dailyContext.products.filter((p) => !seAgotoElPopurri(p)), seEncargaConAnticipacion) || 'los box del catálogo'}. ` +
             'Fijate por el precio que nombra, lo que dice que trae o la foto cuál es, y ofrecéselo con ' +
             'su precio. Si no queda claro cuál, preguntale cuál de esos es. No digas que no hay ' +
             'combos. Para el cliente es tu primer mensaje: no menciones esta nota.',

@@ -14,6 +14,7 @@
   Dura lo que duran las fiestas: después, "box popurrí" vuelve a ser uno solo.
 */
 import type { Product } from '../types/domain.js';
+import { seAgotoElPopurri } from './rules.js';
 
 const HASTA = '2026-12-31';
 
@@ -66,6 +67,19 @@ export function muestraLosDosPopurri(texto: string): boolean {
   return POPURRI.test(t) && /navide/.test(t) && /desayuno/.test(t);
 }
 
+const NIEGA = /agotad|se agoto|\bya no\b|\bno (?:nos |te )?(?:hay|queda|quedan|quedo|tenemos)\b|sin stock/;
+
+/**
+ * Con el Popurrí Navideño agotado, ¿el mensaje lo nombra sin decir que no hay?
+ * Lo nombra en una lista, lo ofrece, le pone hora de retiro: todo eso es venderlo.
+ */
+export function nombraElPopurriAgotado(texto: string, products: Product[]): boolean {
+  if (!products.some((p) => seAgotoElPopurri(p))) return false;
+  const partes = plano(texto).split(/\n+|(?<=[.!?])\s+/);
+  const lo = (t: string) => POPURRI.test(t) && /navide/.test(t);
+  return partes.some(lo) && !partes.some((t, i) => (lo(t) || lo(partes[i - 1] ?? '')) && NIEGA.test(t));
+}
+
 /** La pregunta, como la escribió el local, con los precios del catálogo. */
 export function preguntaPopurri(products: Product[]): string | null {
   const suyos = products.filter(esPopurri);
@@ -73,6 +87,18 @@ export function preguntaPopurri(products: Product[]): string | null {
   const desayuno = suyos.find((p) => !/navide/.test(plano(p.name)));
   if (!navideno || !desayuno) return null;
   const precio = (p: Product) => `$${p.price.toLocaleString('es-AR')}`;
+  // Agotado (24/12): no hay nada que elegir. Se dice y se ofrece lo que sí hay.
+  if (seAgotoElPopurri(navideno)) {
+    const otros = products
+      .filter((p) => p.availableToday && /^box (felices fiestas|degustaci)/.test(plano(p.name)))
+      .map((p) => `🎁 ${p.name} (${precio(p)})`);
+    return (
+      'El Box Popurrí Navideño se agotó 🙈' +
+      (otros.length ? ` Para Navidad nos queda:\n\n${otros.join('\n')}` : '') +
+      (desayuno.availableToday ? `\n\n☕ Y si buscabas el de desayuno, está el Box Popurrí de desayuno (${precio(desayuno)})` : '') +
+      '\n\nCuál te gustaría?'
+    );
+  }
   return (
     'Tenemos dos Box Popurrí 😊 Cuál querés?\n\n' +
     `🎄 Box Popurrí Navideño (${precio(navideno)}): 2 mini pan dulces (Nutella y Kinder) + 2 ` +
