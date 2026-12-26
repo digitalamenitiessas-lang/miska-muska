@@ -15,7 +15,8 @@
  * listas del día y en las búsquedas), sin tocar el catálogo real.
  */
 import { readFileSync } from 'node:fs';
-import { openDb, closeDb } from '../src/core/store/db.js';
+import { openDb, closeDb, localToday } from '../src/core/store/db.js';
+import { fotosDeBoxQueFaltan } from '../src/core/policies/fotos-de-box.js';
 import { createRepositories } from '../src/core/store/repositories.js';
 import { runTurn } from '../src/core/agent/brain.js';
 import { isOutsideBusinessHours } from '../src/core/policies/rules.js';
@@ -126,6 +127,12 @@ for (const caso of CASOS) {
   console.log('  último del cliente:', caso.charla.at(-1)![1]);
   for (const t of turn.toolCalls) console.log('  🔧', JSON.stringify(t).slice(0, Number(process.env.ANCHO ?? 220)));
   for (const f of toolContext.effects.photos ?? []) console.log('  📷', f.alt ?? f.url);
+  // Las que agrega el pipeline después del turno (policies/fotos-de-box.ts).
+  for (const p of fotosDeBoxQueFaltan({
+    textos: turn.bubbles, fotosDelTurno: toolContext.effects.photos?.length ?? 0,
+    urlsDelTurno: (toolContext.effects.photos ?? []).map((f: any) => f.url), hoy: localToday(),
+    products, history, hayPedido: !!caso.pedido || !!toolContext.effects.createdOrder,
+  })) console.log('  📷 (agregada)', p.name);
   for (const b of turn.bubbles) console.log('  💬', b.replace(/\n/g, '\n     '));
   if (turn.error) console.log('  ⚠️', turn.error);
 }

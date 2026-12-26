@@ -22,9 +22,17 @@ const sinTildes = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, 
 export const esBoxDegustacion = (p: { name: string } | null | undefined): boolean =>
   !!p && /\bdegustaci/.test(sinTildes(p.name));
 
-/** ¿La fecha del pedido es el 23 o el 24 de diciembre? */
-export const fechaValidaDegustacion = (fecha: string | null | undefined): boolean =>
-  !!fecha && /-12-2[34]$/.test(fecha.trim());
+/*
+  Desde el 26/12 se encarga "para el día que necesiten" (Agus): la regla del 23 y
+  el 24 valía para Navidad. Ver policies/anio-nuevo.ts.
+*/
+const ULTIMO_DIA = '2026-12-24';
+
+/** ¿La fecha del pedido es el 23 o el 24 de diciembre? Pasada la Navidad vale cualquiera. */
+export const fechaValidaDegustacion = (
+  fecha: string | null | undefined,
+  hoy = '',
+): boolean => hoy > ULTIMO_DIA || (!!fecha && /-12-2[34]$/.test(fecha.trim()));
 
 /** La hora anotada, ¿cae fuera de 11 a 16? Vacía no cuenta. */
 export function horaFueraDeDegustacion(hora: string | null | undefined): boolean {
@@ -75,6 +83,7 @@ export function mensajeConDegustacionMal(
   soloDegustacion: boolean,
   hoy = '',
 ): string[] {
+  if (hoy > ULTIMO_DIA) return [];
   // El 23 y el 24, "hoy" es un día válido para este box (el horario lo mira la guarda del 23).
   const hoyVale = /-12-2[34]$/.test(hoy);
   const mal: string[] = [];

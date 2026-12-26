@@ -68,6 +68,12 @@ import {
   popurriSinStockHoy,
 } from '../policies/popurri-manana.js';
 import { esPanDulce, fechaMalDePanDulce } from '../policies/pan-dulce.js';
+import {
+  FRASE_ANIO_NUEVO,
+  RETIRO_ANIO_NUEVO,
+  esPanDulceOBudinRelleno,
+  rigeAnioNuevo,
+} from '../policies/anio-nuevo.js';
 import { llegoComprobante } from '../policies/comprobantes.js';
 import { localMinutes, localToday } from '../store/db.js';
 import { renderQuickReply } from './persona.js';
@@ -97,6 +103,8 @@ export interface ToolContext {
    */
   fechaQueDijo?: { fecha: string; cita: string } | null;
   fechaAvisada?: boolean;
+  /** Lo quiere para año nuevo y no eligió el 31 a propósito: se retira el 30. Ver policies/anio-nuevo.ts. */
+  paraAnioNuevo?: boolean;
   /** Pidió "box popurrí" y no se sabe cuál de los dos: ver policies/box-popurri.ts. */
   popurriSinDefinir?: boolean;
   repos: Repositories;
@@ -569,6 +577,8 @@ const productView = (p: Product) => ({
     ? 'SE AGOTÓ: no se ofrece ni se encarga para ninguna fecha, y no se manda su foto.'
     : faltaLaFruta(p)
     ? 'No hay frutillas por temporada: no se ofrece ni se encarga para ninguna fecha.'
+    : !p.availableToday && rigeAnioNuevo(localToday()) && esDeNavidad(p)
+    ? `Hoy no hay, pero SÍ se encarga y se cobra directo ${esPanDulce(p) ? 'para el 29, 30 o 31 de diciembre' : 'para el día que necesite'}. Para año nuevo se retira el 30 de 14 a 21 hs.`
     : (p.notes ?? undefined),
 });
 
@@ -1177,6 +1187,31 @@ export async function executeTool(
         };
 
         /*
+          PARA AÑO NUEVO SE RETIRA EL 30, DE 14 A 21 (Agus, 26/12). Si dijo que es
+          para año nuevo y el modelo lo carga para el 31 o el 1, no se carga. Si ya
+          se le ofreció el 30 y eligió el 31, pasa. Ver policies/anio-nuevo.ts.
+        */
+        if (
+          !ctx.forzado &&
+          ctx.paraAnioNuevo &&
+          (draft.deliveryDate === '2026-12-31' || draft.deliveryDate === '2027-01-01') &&
+          items.some((i) => esDeNavidad(productsById.get(i.productId ?? '')))
+        ) {
+          log('warn', `AÑO NUEVO PARA EL ${draft.deliveryDate}, NO SE CARGA (${ctx.conversation.id})`);
+          return {
+            ok: false,
+            error:
+              `No cargué el pedido: lo que es para año nuevo se retira ${FRASE_ANIO_NUEVO}, y quedó para ` +
+              `el ${draft.deliveryDate}. No pases el alias todavía. Decíselo con buena onda y preguntale si ` +
+              `le sirve; si dice que sí, cargalo con fecha ${RETIRO_ANIO_NUEVO} y hora 14:00 a 21:00.`,
+          };
+        }
+
+        // Los box, y el 30 también los pan dulces y budines rellenos (Agus, 26/12).
+        const seRetiraDe14a21 = (p: Product | undefined): boolean =>
+          esBoxDel23(p) || (draft.deliveryDate === RETIRO_ANIO_NUEVO && esPanDulceOBudinRelleno(p));
+
+        /*
           El 23/12 los box navideños se retiran de 14 a 21 y no hay otro horario
           (también si los busca un Uber: retira en el local igual).
           Si la clienta pidió "a la mañana" o "a las 10", el pedido no se anota
@@ -1188,11 +1223,11 @@ export async function executeTool(
           !ctx.excepcionHorario23 &&
           esEl23(draft.deliveryDate) &&
           horaFueraDeFranja(draft.deliveryTime) &&
-          items.some((i) => esBoxDel23(productsById.get(i.productId ?? '')))
+          items.some((i) => seRetiraDe14a21(productsById.get(i.productId ?? '')))
         ) {
           log('warn', `HORARIO DEL 23 FUERA DE FRANJA: "${draft.deliveryTime}" → ${FRANJA_23}`);
           ctx.effects.avisoHorario =
-            `El 23/12 (y el 30/12, igual) los box se retiran SOLO de 14 a 21 hs. La clienta pidió ` +
+            `El ${draft.deliveryDate!.slice(8)}/12 lo de las fiestas (box, pan dulces y budines) se retira SOLO de 14 a 21 hs. La clienta pidió ` +
             `"${draft.deliveryTime}", y eso no se puede: el pedido quedó anotado de 14 a 21. ` +
             'Decíselo claro y con buena onda (que quien retire venga de 14 a 21 hs), y NO le ' +
             'confirmes ninguna hora de la mañana.';
@@ -1229,7 +1264,7 @@ export async function executeTool(
         }
         if (
           modalidad !== 'cadete-miska' &&
-          llevaBoxNavideno &&
+          items.some((i) => seRetiraDe14a21(productsById.get(i.productId ?? ''))) &&
           esEl23(draft.deliveryDate) &&
           !draft.deliveryTime
         ) {
@@ -1238,12 +1273,30 @@ export async function executeTool(
         }
 
         /*
+          LO DE LAS FIESTAS SIN HORA SE ANOTA CON EL HORARIO DEL LOCAL (26/12). Al
+          bot se le prohíbe preguntar la hora (Agus, 21/12: "a nosotros no nos
+          importa"), pero acá sin hora se rechazaba: pasaba el alias sin pedido.
+        */
+        if (
+          modalidad !== 'cadete-miska' &&
+          draft.deliveryDate &&
+          !draft.deliveryTime &&
+          items.some((i) => {
+            const p = productsById.get(i.productId ?? '');
+            return !!p && esDeNavidad(p) && (draft.deliveryDate! > localToday() || esBoxDel23(p));
+          })
+        ) {
+          draft.deliveryTime = esDomingo(draft.deliveryDate) ? '14:00 a 21:30' : '08:00 a 21:30';
+          horaDeclarada = draft.deliveryTime;
+        }
+
+        /*
           El Box Degustación se retira SOLO el 23 o el 24 de diciembre, de 11 a
           16 hs. Otra fecha no se carga; otra hora se anota como la franja. Ver
           policies/box-degustacion.ts.
         */
         if (items.some((i) => esBoxDegustacion(productsById.get(i.productId ?? '')))) {
-          if (!ctx.forzado && draft.deliveryDate && !fechaValidaDegustacion(draft.deliveryDate)) {
+          if (!ctx.forzado && draft.deliveryDate && !fechaValidaDegustacion(draft.deliveryDate, localToday())) {
             log('warn', `BOX DEGUSTACIÓN PARA OTRA FECHA: ${draft.deliveryDate}, no se carga`);
             return {
               ok: false,
@@ -1310,7 +1363,7 @@ export async function executeTool(
             error:
               `No cargué el pedido: ${items.map((i) => productsById.get(i.productId ?? '')).filter((p) => p && seAgoto(p)).map((p) => p!.name).join(' y ')} ` +
               'SE AGOTÓ, no hay para hoy ni para otro día. No pases el alias. Decile con buena onda que ' +
-              'se agotó y que le ofrecés los últimos Box Felices Fiestas que quedan, con su precio y su foto.',
+              'se agotó y que le ofrecés el Box Felices Fiestas, con su precio y su foto.',
           };
         }
 
@@ -2437,13 +2490,13 @@ export async function executeTool(
         }
         // Agotado: la foto es un flyer con el precio, y mandarla es ofrecerlo (Agus, 24/12).
         if (!cursoId && seAgoto(item as Product)) {
-          log('warn', `FOTO DEL POPURRÍ AGOTADO, NO SE MANDA (${ctx.conversation.id})`);
+          log('warn', `FOTO DE UN BOX AGOTADO, NO SE MANDA (${ctx.conversation.id})`);
           return {
             ok: false,
             error:
               `No se mandó: ${(item as Product).name} SE AGOTÓ y no se toma para ninguna fecha. No lo ` +
               'nombres entre las opciones. Si la clienta lo pidió, decile que se agotó y que le ofrecés ' +
-              'los últimos Box Felices Fiestas que quedan, y mandá la foto de ese.',
+              'el Box Felices Fiestas, y mandá la foto de ese.',
           };
         }
         const producto = item as { name: string; id: string; imageUrl: string | null };

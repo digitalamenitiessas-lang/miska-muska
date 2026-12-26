@@ -1106,17 +1106,18 @@ export const faltaLaFruta = (p: Pick<Product, 'name' | 'availableToday'>): boole
   !p.availableToday && /frutilla/i.test(p.name);
 
 /*
-  EL POPURRÍ NAVIDEÑO APAGADO ESTÁ AGOTADO (Agus y Sofi, 24/12): "yo ya lo
-  desactivé y lo sigue ofreciendo". Un box apagado se encarga para otro día, y
-  de este no va a haber más. Igual el Box Papá Noel (Agus, 24/12: "eliminalo
-  también, ya no hay stock"). Si lo prenden en el panel, vuelve a ser como los demás.
+  EL BOX PAPÁ NOEL APAGADO ESTÁ AGOTADO (Agus, 24/12: "eliminalo, ya no hay
+  stock"). Un box apagado se encarga para otro día, y de este no va a haber más.
+  Si lo prenden en el panel, vuelve a ser como los demás.
+
+  El Popurrí Navideño también estuvo acá, del 24 al 26/12: Agus lo reabrió por
+  encargo, "para el día que necesiten" (ver policies/anio-nuevo.ts).
 */
 export const seAgoto = (
-  p: Pick<Product, 'name' | 'category' | 'availableToday'>,
+  p: Pick<Product, 'name' | 'availableToday'>,
 ): boolean =>
   !p.availableToday &&
-  /popurr|^box pap[aá] noel/i.test(p.name.trim()) &&
-  !/desayuno/i.test(`${p.name} ${p.category}`);
+  /^box pap[aá] noel/i.test(p.name.trim());
 
 /** true si ESTE producto se puede encargar para otro día. */
 export const seEncargaProducto = (

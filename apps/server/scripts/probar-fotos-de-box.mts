@@ -46,7 +46,7 @@ chequear(nombres([precio], [], { fotosDelTurno: 1 }).length === 0, 'si el turno 
 chequear(nombres([precio], [], { hayPedido: true }).length === 0, 'con un pedido ya cargado, no');
 chequear(nombres(['El Box Popurrí de desayuno sale $36.000']).length === 0, 'el popurrí de desayuno no es navideño');
 chequear(nombres(['Hola! Qué necesitás?']).length === 0, 'sin box, nada');
-chequear(nombres(['Para los más chicos está el Box Papá Noel']).join() === 'Box Papá Noel 🚫🛵', 'el Papá Noel, aunque su nombre lleve emojis');
+chequear(nombres(['Para los más chicos está el Box Papá Noel']).length === 0, 'el Papá Noel agotado no va (24/12)');
 
 const dia = process.argv[2] ?? '2026-12-15';
 console.log(`\n  Charlas reales del ${dia}\n`);

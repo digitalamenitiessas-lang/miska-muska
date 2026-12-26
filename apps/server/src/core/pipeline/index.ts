@@ -47,7 +47,7 @@ import { localHour, localToday } from '../store/db.js';
 import { agotadosConPrecio, preciosQueNoCoinciden } from '../policies/precios.js';
 import { diceQueQuedoReservado, llegoComprobante } from '../policies/comprobantes.js';
 import { yaLoDijo } from '../policies/repeticion.js';
-import { fotosDeBoxQueFaltan } from '../policies/fotos-de-box.js';
+import { fotosDeBoxQueFaltan, precioDelDegustacion } from '../policies/fotos-de-box.js';
 import { avisaQueLlego, AVISO_DE_LLEGADA, RESPUESTA_A_LA_LLEGADA } from '../policies/llegadas.js';
 import { yaDijeronQueEstaListo } from '../policies/listo.js';
 import {
@@ -2294,16 +2294,35 @@ export class Pipeline {
     const fotosDeBox = fotosDeBoxQueFaltan({
       textos: contents.flatMap((c) => (c.kind === 'text' ? [c.text] : [])),
       fotosDelTurno: toolContext.effects.photos?.length ?? 0,
+      urlsDelTurno: toolContext.effects.photos?.map((f) => f.url) ?? [],
+      hoy: localToday(),
       products,
       history,
       hayPedido: abiertos.length > 0 || !!toolContext.effects.createdOrder,
     });
     if (fotosDeBox.length) {
-      toolContext.effects.photos = fotosDeBox.map((p) => ({ url: p.imageUrl!, alt: p.name }));
+      toolContext.effects.photos = [
+        ...(toolContext.effects.photos ?? []),
+        ...fotosDeBox.map((p) => ({
+          url: p.imageUrl!,
+          alt: /^pan dulce/i.test(p.name) ? 'Pan dulces y budines rellenos (Pan dulce, todos los sabores)' : p.name,
+        })),
+      ];
       log(
         'info',
         `Foto de box agregada (${conversationId}): ${fotosDeBox.map((p) => p.name).join(', ')}`,
       );
+    }
+
+    // La foto del Degustación no muestra el precio: si el texto tampoco, se agrega.
+    const faltaPrecio = precioDelDegustacion(
+      contents.flatMap((c) => (c.kind === 'text' ? [c.text] : [])),
+      toolContext.effects.photos?.map((f) => f.url) ?? [],
+      products,
+    );
+    const ultimoTexto = [...contents].reverse().find((c) => c.kind === 'text' && c.text.trim());
+    if (faltaPrecio && ultimoTexto?.kind === 'text') {
+      ultimoTexto.text = `${ultimoTexto.text.trimEnd()}\n\n${faltaPrecio}`;
     }
 
     /*

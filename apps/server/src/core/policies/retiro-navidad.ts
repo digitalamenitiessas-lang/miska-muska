@@ -166,7 +166,7 @@ function oracionesDel24(texto: string): string[] {
 function oracionesDel23(texto: string): string[] {
   return texto
     .split(/\n+|(?<=[.!?])\s+/)
-    .filter((o) => /\b(23|30)\s*(\/\s*12|de diciembre)|mi[eé]rcoles (23|30)\b/i.test(o));
+    .filter((o) => /\b(23|30)\s*(\/\s*12|de diciembre)|mi[eé]rcoles (23|30)\b|\bel 30\b/i.test(o));
 }
 
 /** El último recurso: en la oración del 23, la hora equivocada pasa a ser la franja. */
@@ -210,7 +210,7 @@ export function corregirHorario23(texto: string, desde24: number = DESDE_24): st
           ),
         );
       }
-      if (!/\b(23|30)\s*(\/\s*12|de diciembre)|mi[eé]rcoles (23|30)\b/i.test(linea)) return linea;
+      if (!/\b(23|30)\s*(\/\s*12|de diciembre)|mi[eé]rcoles (23|30)\b|\bel 30\b/i.test(linea)) return linea;
       // Solo el tramo del 23: lo que viene después del 24 tiene su propia franja.
       const corte = linea.search(/\b(el |jueves )?24\b/i);
       const tramo23 = corte > 0 ? linea.slice(0, corte) : linea;

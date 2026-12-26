@@ -61,7 +61,17 @@ import {
   vaAPedirPorApp,
 } from '../policies/lo-que-dijo-la-clienta.js';
 import { corregirDiaPanDulce, panDulceCualquierDia } from '../policies/pan-dulce.js';
-import { agotadoSinOfrecerFelices, fraseDeAgotado, muestraLosDosPopurri, nombraAlgoAgotado, popurriSinDefinir, preguntaPopurri } from '../policies/box-popurri.js';
+import {
+  FRASE_ANIO_NUEVO,
+  corregirAnioNuevo,
+  eligioEl31,
+  loQuiereParaAnioNuevo,
+  niegaElPopurri,
+  ofreceFechaPasada,
+  retiroMalDeAnioNuevo,
+  rigeAnioNuevo,
+} from '../policies/anio-nuevo.js';
+import { fraseDeAgotado, muestraLosDosPopurri, nombraAlgoAgotado, popurriSinDefinir, preguntaPopurri } from '../policies/box-popurri.js';
 import { corregirDiaCerrado, diaCorto, ofreceDiaCerrado, proximoDiaAbierto } from '../policies/dias-cerrados.js';
 import {
   corregirHorarioDegustacion,
@@ -363,6 +373,8 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
     ? preguntaPopurri(dailyContext.products)
     : null;
   toolContext.popurriSinDefinir = preguntaCualPopurri !== null;
+  toolContext.paraAnioNuevo =
+    rigeAnioNuevo(localToday()) && loQuiereParaAnioNuevo(history) && !eligioEl31(history);
   const model = settings.model || config.openrouter.model;
 
   if (config.dryRun || !config.openrouter.apiKey) {
@@ -428,6 +440,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
   let appRehecho = false;
   let diaCerradoRehecho = false;
   let popurriRehecho = false;
+  let anioNuevoRehecho = false;
   let envioNavidadRehecho = false;
   let envioPropioRehecho = false;
   let pagoRehecho = false;
@@ -714,13 +727,9 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
         messages.push({
           role: 'user',
           content:
-            (dailyContext.products.some((p) => seAgoto(p))
-              ? '[nota del sistema] Ese mensaje NO se mandó: pidió "box popurrí", hay DOS y el Navideño ' +
-                'se agotó. Decile eso y mostrale lo que sí hay, y contestá también lo demás que haya ' +
-                'preguntado. Usá este texto:\n'
-              : '[nota del sistema] Ese mensaje NO se mandó: pidió "box popurrí" y hay DOS distintos. ' +
-                'No elijas vos. Preguntale cuál quiere mostrando los dos, y contestá también lo demás ' +
-                'que haya preguntado, si hay algo. Usá este texto:\n') +
+            '[nota del sistema] Ese mensaje NO se mandó: pidió "box popurrí" y hay DOS distintos. ' +
+            'No elijas vos. Preguntale cuál quiere mostrando los dos, y contestá también lo demás ' +
+            'que haya preguntado, si hay algo. Usá este texto:\n' +
             `${preguntaCualPopurri}\n` +
             'Para el cliente es tu primer mensaje: no menciones esta nota.',
         });
@@ -731,44 +740,63 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
         turn.bubbles = [preguntaCualPopurri!];
       }
       /*
-        EL POPURRÍ NAVIDEÑO SE AGOTÓ (Agus, 24/12): "ya lo desactivé y lo sigue
-        ofreciendo". Si el mensaje lo nombra sin decir que no hay, se rehace; si
-        vuelve, sale la frase del local. A quien ya lo tiene pedido no se le toca.
+        EL BOX PAPÁ NOEL SE AGOTÓ (Agus, 24/12). Si el mensaje lo nombra sin decir
+        que no hay, se rehace; si vuelve, sale la frase del local. A quien ya lo
+        tiene pedido no se le toca.
       */
       const yaLoTiene = [...dailyContext.openOrders, toolContext.effects.createdOrder].some((o) =>
-        o?.items.some((i) => /popurr.*navide|pap[aá] noel/i.test(i.description)),
+        o?.items.some((i) => /pap[aá] noel/i.test(i.description)),
       );
-      const textoAgotado = turn.bubbles.join('\n');
-      const ofreceAgotado = !yaLoTiene && nombraAlgoAgotado(textoAgotado, dailyContext.products);
-      // Pidió el Popurrí: se ofrece el Felices Fiestas, no el Degustación (Agus, audio del 24/12).
-      const faltaFelices =
-        !yaLoTiene &&
-        agotadoSinOfrecerFelices(
-          textoAgotado,
-          history.filter((m) => m.direction === 'in').slice(-2).map((m) => m.text ?? ''),
-          dailyContext.products,
-        );
-      const cualAgotado = /pap[aá] noel/i.test(textoAgotado) ? 'Box Papá Noel' : 'Box Popurrí Navideño';
-      if ((ofreceAgotado || faltaFelices) && !popurriAgotadoRehecho && round < MAX_TOOL_ROUNDS - 1) {
+      const ofreceAgotado =
+        !yaLoTiene && nombraAlgoAgotado(turn.bubbles.join('\n'), dailyContext.products);
+      if (ofreceAgotado && !popurriAgotadoRehecho && round < MAX_TOOL_ROUNDS - 1) {
         popurriAgotadoRehecho = true;
-        log('warn', `${ofreceAgotado ? 'OFRECE UN BOX AGOTADO' : 'AGOTADO SIN OFRECER EL FELICES FIESTAS'}, SE REHACE (${toolContext.conversation.id}).`);
+        log('warn', `OFRECE UN BOX AGOTADO, SE REHACE (${toolContext.conversation.id}).`);
         messages.push({ role: 'assistant', content: text });
         messages.push({
           role: 'user',
           content:
-            (ofreceAgotado
-              ? `[nota del sistema] Ese mensaje NO se mandó: nombraba el ${cualAgotado} como si hubiera, y SE ` +
-                'AGOTÓ (ni para hoy ni para encargar). Sacalo de las opciones. Si la clienta lo pidió, usá este texto: '
-              : '[nota del sistema] Ese mensaje NO se mandó: cuando piden el Popurrí Navideño hay que decir que ' +
-                'se agotó y ofrecer los últimos Box Felices Fiestas (no el Degustación). Usá este texto: ') +
-            `"${fraseDeAgotado(cualAgotado, dailyContext.products)}". Contestá también lo demás que haya preguntado. ` +
+            '[nota del sistema] Ese mensaje NO se mandó: nombraba el Box Papá Noel como si hubiera, y SE ' +
+            'AGOTÓ (ni para hoy ni para encargar). Sacalo de las opciones. Si la clienta lo pidió, usá este texto: ' +
+            `"${fraseDeAgotado('Box Papá Noel', dailyContext.products)}". Contestá también lo demás que haya preguntado. ` +
             'Para el cliente es tu primer mensaje: no pidas disculpas ni menciones esta nota.',
         });
         continue;
       }
       if (ofreceAgotado) {
         log('warn', `OFRECE UN BOX AGOTADO OTRA VEZ, SALE LA FRASE DEL LOCAL (${toolContext.conversation.id}).`);
-        turn.bubbles = [fraseDeAgotado(cualAgotado, dailyContext.products)];
+        turn.bubbles = [fraseDeAgotado('Box Papá Noel', dailyContext.products)];
+      }
+      /*
+        PASÓ LA NAVIDAD (Agus, 26/12): el 23 y el 24 no se ofrecen más, para año
+        nuevo se retira el 30 de 14 a 21, y el Popurrí Navideño volvió por
+        encargo. Se rehace una vez; si vuelve, se corrige la oración. Ver
+        policies/anio-nuevo.ts.
+      */
+      const textoFiestas = turn.bubbles.join('\n');
+      const fechaPasada = ofreceFechaPasada(textoFiestas, localToday());
+      const mal31 = retiroMalDeAnioNuevo(textoFiestas, localToday());
+      const sinPopurri = niegaElPopurri(textoFiestas, dailyContext.products, localToday());
+      const fiestasMal = fechaPasada ?? mal31 ?? sinPopurri;
+      if (fiestasMal && !anioNuevoRehecho && round < MAX_TOOL_ROUNDS - 1) {
+        anioNuevoRehecho = true;
+        log('warn', `FECHAS DE LAS FIESTAS MAL ("${fiestasMal.slice(0, 90)}"), SE REHACE (${toolContext.conversation.id}).`);
+        messages.push({ role: 'assistant', content: text });
+        messages.push({
+          role: 'user',
+          content:
+            `[nota del sistema] Ese mensaje NO se mandó por esta parte: "${fiestasMal.slice(0, 140)}". ` +
+            'La Navidad ya pasó: no nombres el 23 ni el 24 ni digas "para Navidad". Los box (Felices ' +
+            'Fiestas, Popurrí Navideño, Degustación) y los budines rellenos se encargan para el día que ' +
+            'necesite, y los pan dulces para el martes 29, miércoles 30 o jueves 31. Nada de eso está ' +
+            `agotado. Lo que es PARA AÑO NUEVO se retira ${FRASE_ANIO_NUEVO}. Escribilo de nuevo con eso. ` +
+            'Para el cliente es tu primer mensaje: no pidas disculpas ni menciones esta nota.',
+        });
+        continue;
+      }
+      if (fiestasMal) {
+        log('warn', `FECHAS DE LAS FIESTAS MAL OTRA VEZ, SE CORRIGE (${toolContext.conversation.id}).`);
+        turn.bubbles = turn.bubbles.map((b) => corregirAnioNuevo(b, dailyContext.products, localToday()));
       }
       // Los pan dulces se encargan solo para el 29, 30 o 31 (Agus, 24/12).
       if (panDulceCualquierDia(turn.bubbles.join('\n'), localToday())) {
@@ -872,6 +900,8 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
         // El box de desayuno no tiene la franja de los navideños (Agus, 23/12).
         !hablaSoloDeBoxDesayuno(recientes) &&
         (/\bbox\b/i.test(textoDelTurno) ||
+        // El 30 también los pan dulces y los budines rellenos (Agus, 26/12).
+        (rigeAnioNuevo(localToday()) && recientes.some((t) => /pan(es)? dulce|bud[ií]n(es)? rellen/i.test(t))) ||
         history.slice(-10).some((m) => /\bbox\b/i.test(m.text ?? '')) ||
         pedidosDelTurno.some((o) =>
           o?.items.some((i) =>
@@ -903,7 +933,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
         toolContext.effects.escalate = {
           reason: 'horario_23',
           summary:
-            `Insiste con retirar el box del 23 fuera de 14 a 21 ("${pidio.slice(0, 120)}"). ` +
+            `Insiste con retirar el pedido del ${rigeAnioNuevo(hoy23) ? 30 : 23} fuera de 14 a 21 ("${pidio.slice(0, 120)}"). ` +
             'El bot le dijo que lo consulta. Si le hacen la excepción, decíselo vos en el chat; ' +
             'si no, confirmale de 14 a 21.',
           soloAvisar: true,
@@ -947,7 +977,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       }
       // El 24 el Popurrí se retira desde las 9; los otros box, desde las 11.
       const soloPopurri = hablaSoloDelPopurri(textoDelTurno, anteriores);
-      if (soloPopurri) turn.bubbles = turn.bubbles.map(conFranjaDelPopurri);
+      if (soloPopurri && !rigeAnioNuevo(hoy23)) turn.bubbles = turn.bubbles.map(conFranjaDelPopurri);
       const desde24 = soloPopurri ? DESDE_24_POPURRI : 11;
       const horario23Mal =
         hablaDeBox23 &&
@@ -963,10 +993,16 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
           role: 'user',
           content: insiste23
             ? '[nota del sistema] Ese mensaje NO se mandó. La clienta insiste con otro horario ' +
-              'para retirar el 23, y eso lo decide el local: ya les avisé, pueden hacer una ' +
+              `para retirar el ${rigeAnioNuevo(hoy23) ? 30 : 23}, y eso lo decide el local: ya les avisé, pueden hacer una ` +
               'excepción. Decile en una o dos líneas, con buena onda, que lo consultás con el ' +
               'local y en un rato le confirman. NO le confirmes ninguna hora y no le repitas ' +
               'que es de 14 a 21. Para el cliente es tu primer mensaje: no menciones esta nota.'
+            : rigeAnioNuevo(hoy23)
+            ? '[nota del sistema] Ese mensaje NO se mandó: el miércoles 30/12 los box, los pan dulces y los ' +
+              'budines rellenos se retiran SOLO de 14 a 21 hs, y le diste otro horario para ese día. Escribilo ' +
+              'de nuevo, aunque el cliente haya pedido otra hora: aclarale con buena onda que el 30 es de 14 a ' +
+              '21. No le preguntes a qué hora viene. Para el cliente es tu primer mensaje: no pidas disculpas ' +
+              'ni menciones esta corrección.'
             : '[nota del sistema] Ese mensaje NO se mandó: los box (el 30/12 es igual que el 23) y los navideños (Degustación ' +
               'incluido) se retiran el 23/12 SOLO de 14 a 21 hs, y el 24/12 SOLO de 11 a 16 hs (el Popurrí Navideño, de 9 a 16) ' +
               'y le diste otro horario. Escribilo ' +
@@ -1288,6 +1324,8 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       );
       const preguntaInteractivo =
         !yaSeLeDijoPapaNoel &&
+        // Agotado (24/12), su foto no se manda.
+        !dailyContext.products.some((p) => /pap[aá] noel/i.test(p.name) && seAgoto(p)) &&
         history.slice(-4).some((m) => m.direction === 'in' && /interactiv/i.test(m.text ?? ''));
       const mandoFotoPapaNoel = (toolContext.effects.photos ?? []).some((p) =>
         /pap[aá] noel/i.test(p.alt ?? ''),
