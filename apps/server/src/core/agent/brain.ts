@@ -60,7 +60,7 @@ import {
   sacarNoHayCombos,
   vaAPedirPorApp,
 } from '../policies/lo-que-dijo-la-clienta.js';
-import { corregirDiaPanDulce, panDulceCualquierDia } from '../policies/pan-dulce.js';
+import { aclararDiasPanDulce, corregirDiaPanDulce, panDulceCualquierDia } from '../policies/pan-dulce.js';
 import {
   FRASE_ANIO_NUEVO,
   corregirAnioNuevo,
@@ -805,6 +805,16 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       if (panDulceCualquierDia(turn.bubbles.join('\n'), localToday())) {
         log('warn', `PAN DULCE PARA CUALQUIER DÍA, SE CORRIGE A 29/30/31 (${toolContext.conversation.id}).`);
         turn.bubbles = turn.bubbles.map(corregirDiaPanDulce);
+      }
+      // Los tres días y "año nuevo, el 30" juntos se contradicen (Agus, 26/12). Ver policies/pan-dulce.ts.
+      const diasClaros = aclararDiasPanDulce(
+        turn.bubbles,
+        localToday(),
+        loQuiereParaAnioNuevo(history) && !eligioEl31(history),
+      );
+      if (diasClaros) {
+        log('warn', `DÍAS DE LOS PAN DULCES, SE ACLARAN (${toolContext.conversation.id}).`);
+        turn.bubbles = diasClaros;
       }
       /*
         EL 25/12 Y EL 1/1 ESTÁ CERRADO (Agus, 23/12). Si el mensaje ofrece algo

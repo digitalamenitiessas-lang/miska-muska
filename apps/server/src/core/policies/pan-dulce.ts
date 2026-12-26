@@ -36,3 +36,84 @@ export function corregirDiaPanDulce(texto: string): string {
     'para el 29, 30 o 31 de diciembre',
   );
 }
+
+/*
+  "SE ENCARGAN PARA EL 29, 30 O 31 Y LOS RETIRÁS EL 30" (Agus, 26/12: "no se
+  entiende, parece que lo retira el miércoles directamente"). El modelo pegaba
+  la regla de los tres días con la de año nuevo. Se dice como lo pidió el local:
+  "A partir del martes tendremos pan dulce. Te gustaría encargar para algún
+  día?". El horario se dice cuando elige el día. Si ya dijo que es para año
+  nuevo, va directo el 30.
+*/
+const RETIROS: [string, string][] = [
+  ['2026-12-29', 'el martes 29'],
+  ['2026-12-30', 'el miércoles 30 (de 14 a 21 hs)'],
+  ['2026-12-31', 'el jueves 31 (de 11 a 16 hs)'],
+];
+const PRIMER_DIA = DIAS_PAN_DULCE[0]!;
+export const PREGUNTA_DIA_PAN_DULCE = 'Te gustaría encargar para algún día?';
+
+/** Los días que quedan, cada uno con su horario: "el miércoles 30 (de 14 a 21 hs) o el jueves 31 (de 11 a 16 hs)". */
+export function diasDeRetiroPanDulce(hoy: string): string {
+  const d = RETIROS.filter(([f]) => f > hoy).map(([, t]) => t);
+  return d.length > 1 ? `${d.slice(0, -1).join(', ')} o ${d.at(-1)}` : (d[0] ?? '');
+}
+
+const TRES_DIAS =
+  '(?:para\\s+)?(?:el\\s+)?(?:martes\\s+)?\\b29(?:\\/12)?\\s*[,/]\\s*(?:el\\s+)?(?:mi[eé]rcoles\\s+)?30(?:\\/12)?\\s*,?\\s*(?:o|y|u|\\/)\\s*(?:el\\s+)?(?:jueves\\s+)?31(?:\\/12)?\\b(?:\\s+de\\s+diciembre)?';
+const Y_RETIRAS =
+  '\\s*,?\\s*(?:y|pero)\\s+(?:los\\s+|las\\s+|lo\\s+|la\\s+|se\\s+)?retir[a-záéíóú]+\\s+(?:solo\\s+)?(?:el\\s+)?(?:mi[eé]rcoles\\s+)?30\\b[^.\\n!?]*?\\b21(?:\\s?hs)?\\b';
+/** "se pueden encargar para el 29, 30 o 31 (y los retirás el 30…)". Si es una pregunta ("para el 29, 30 o 31?") no se toca. */
+const SE_ENCARGAN = new RegExp(
+  '(?<![a-záéíóúñ])(?:(?:se|los|las|lo|la)\\s+)?(?:(?:pued|pod)[a-záéíóú]+\\s+)?encarg[a-záéíóú]+\\s+(?:solo\\s+|sólo\\s+)?' +
+    TRES_DIAS + '(?:' + Y_RETIRAS + ')?(?!\\s*\\?)(?:,?\\s+si\\s+(?:quer[eé]s|te interesan?|te queda bien alguno de esos d[ií]as)(?![a-záéíóúñ]))?',
+  'i',
+);
+/** La oración suelta "para año nuevo se retiran el 30 de 14 a 21", con su emoji. */
+const ACLARA_EL_30 =
+  /[ \t]*(?:(?:y\s+)?si\s+(?:es|son|lo quer[eé]s|los quer[eé]s)\s+)?\bpara\s+(?:el\s+)?a[nñ]o\s+nuevo,?\s+(?:se\s+|los\s+|lo\s+)?retir[a-záéíóú]+\s+(?:el\s+)?(?:mi[eé]rcoles\s+)?30\b[^.\n!?]*?\b21(?:\s?hs)?\b\.?[ \t]*(?:\p{Extended_Pictographic}[\p{Emoji_Modifier}\uFE0F]*[ \t]*)*/giu;
+const CUAL_TE_GUSTA = /(?:¿\s*)?\bcu[aá]l(?:es)?\s+te\s+(?:gust|llam|tent|copa)[^?\n]*\?/i;
+
+/** Las burbujas con los días de los pan dulces dichos claros, o null si no hay nada que tocar. */
+export function aclararDiasPanDulce(burbujas: string[], hoy: string, paraAnioNuevo: boolean): string[] | null {
+  const dias = diasDeRetiroPanDulce(hoy);
+  const todo = burbujas.join('\n');
+  if (!dias || !SE_ENCARGAN.test(todo)) return null;
+  const antes = hoy < PRIMER_DIA;
+  const hayOtros = /\bbox\b|\bbudin/.test(plano(todo));
+  const suelto = (x: string): boolean => /\bpan(?:es)? dulces?\b/.test(plano(x).replace(/\bmini pan(?:es)? dulces?\b/g, ''));
+  const nuevas = burbujas.map((b, i) =>
+    b
+      .split('\n')
+      .map((linea, j, lineas) =>
+        linea.replace(SE_ENCARGAN, (m, pos: number) => {
+          const nombrado = suelto(linea.slice(0, pos));
+          // Venía hablando del pan dulce y el box aparece recién después.
+          const previo = [...burbujas.slice(0, i), ...lineas.slice(0, j)].join('\n');
+          const hablabaDePan = suelto(previo) && !/\bbox\b|\bbudin/.test(plano(previo));
+          let t: string;
+          // Los box y los budines son para cualquier día: los tres días son solo de los pan dulces.
+          if (hayOtros && !nombrado && !hablabaDePan) {
+            t = `se encargan para el día que necesites (los pan dulces sueltos, ${antes ? 'a partir del martes 29' : `para ${dias}`})`;
+          } else if (paraAnioNuevo && hoy < '2026-12-30') {
+            t = 'se encargan para retirar el miércoles 30 de diciembre de 14 a 21 hs';
+          } else if (!antes) {
+            t = `se encargan para retirar ${dias}`;
+          } else {
+            t = nombrado ? 'los vamos a tener a partir del martes 29' : 'a partir del martes 29 tendremos pan dulce';
+          }
+          const empieza = pos === 0 || /[.!?…]\s*$|[^\p{L}\p{N},;:)\s]\s*$/u.test(linea.slice(0, pos));
+          return empieza && /^\p{Lu}/u.test(m) ? t[0]!.toUpperCase() + t.slice(1) : t;
+        }),
+      )
+      .join('\n'),
+  );
+  if (hayOtros) return nuevas;
+  const limpias = nuevas
+    .map((b) => b.replace(ACLARA_EL_30, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim())
+    .filter(Boolean);
+  if (!antes || paraAnioNuevo) return limpias;
+  return limpias.map((b) =>
+    b.replace(CUAL_TE_GUSTA, PREGUNTA_DIA_PAN_DULCE).replace(/(?:¿\s*)?\bcu[aá]l de esos d[ií]as[^?\n]*\?/i, 'Para qué día lo querés?'),
+  );
+}

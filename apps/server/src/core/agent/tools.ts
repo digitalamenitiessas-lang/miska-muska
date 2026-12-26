@@ -579,7 +579,9 @@ const productView = (p: Product) => ({
     : faltaLaFruta(p)
     ? 'No hay frutillas por temporada: no se ofrece ni se encarga para ninguna fecha.'
     : !p.availableToday && rigeAnioNuevo(localToday()) && esDeNavidad(p)
-    ? `Hoy no hay, pero SÍ se encarga y se cobra directo ${esPanDulce(p) ? 'para el 29, 30 o 31 de diciembre' : 'para el día que necesite'}. Para año nuevo se retira el 30 de 14 a 21 hs.`
+    ? esPanDulce(p)
+      ? 'Hoy no hay. Decilo así: "A partir del martes 29 tendremos pan dulce. Te gustaría encargar para algún día?". Se encarga y se cobra directo SOLO para el 29, el 30 (retira de 14 a 21 hs) o el 31 (de 11 a 16 hs). Si dijo que es para año nuevo: el 30.'
+      : 'Hoy no hay, pero SÍ se encarga y se cobra directo para el día que necesite. Para año nuevo se retira el 30 de 14 a 21 hs.'
     : (p.notes ?? undefined),
 });
 
