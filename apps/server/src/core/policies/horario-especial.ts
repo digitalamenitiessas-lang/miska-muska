@@ -1,0 +1,199 @@
+/*
+  DÍAS EN QUE EL LOCAL ABRE, PERO EN OTRO HORARIO (Agus, 26/12/2026: el 31 abren
+  "de 8 a 18 hs", "pero pueden retirar de 11 a 16 hs"). Son dos horarios:
+  - el del local, que vale para envíos y para lo que se compra en el día;
+  - el de retiro, para lo que se encarga de antes (incluye el Uber que manda el
+    cliente). El mismo 31, lo que hay en el mostrador se retira hasta el cierre.
+
+  Las fechas van con el año: pasadas, esto se apaga solo. Los días que no abre
+  están en dias-cerrados.ts.
+*/
+import { localToday } from '../store/db.js';
+import { diaCorto, nombra } from './dias-cerrados.js';
+
+export interface HorarioEspecial {
+  /** En minutos desde las 0. */
+  abre: number;
+  cierra: number;
+  /** Como se le dice a la clienta. */
+  texto: string;
+  /** Cuándo se retira lo encargado de antes. */
+  retiro: { desde: number; hasta: number; texto: string };
+}
+
+export const HORARIOS_ESPECIALES: Readonly<Record<string, HorarioEspecial>> = {
+  '2026-12-31': { abre: 8 * 60, cierra: 18 * 60, texto: 'de 8 a 18 hs', retiro: { desde: 11 * 60, hasta: 16 * 60, texto: 'de 11 a 16 hs' } },
+};
+
+export const horarioEspecial = (fecha: string | null | undefined): HorarioEspecial | null =>
+  (fecha && HORARIOS_ESPECIALES[fecha.slice(0, 10)]) || null;
+
+/** Lo que lee el modelo en el contexto del día. null cuando ya no queda ninguno. */
+export function avisoHorarioEspecial(hoy: string = localToday()): string | null {
+  const quedan = Object.keys(HORARIOS_ESPECIALES).filter((f) => f >= hoy);
+  if (!quedan.length) return null;
+  return quedan
+    .map((f) => {
+      const h = HORARIOS_ESPECIALES[f];
+      return (
+        `HORARIO ESPECIAL: ${f === hoy ? 'HOY, ' : 'el '}${diaCorto(f)}, el local abre ${h.texto}, de corrido. ` +
+        'Ese día no valen el corte del mediodía ni las 21:30: no hay retiros ni envíos después de ' +
+        `las ${h.cierra / 60}. ` +
+        (f === hoy
+          ? `Lo que ya estaba encargado se retira ${h.retiro.texto}; lo que se compra hoy, hasta el cierre.`
+          : `LO QUE SE ENCARGA PARA ESE DÍA SE RETIRA ${h.retiro.texto.toUpperCase()} (o lo busca un Uber en ese ` +
+            'horario). No preguntes a qué hora viene: decile esa franja. Si pide otra hora, decile el horario de retiro.')
+      );
+    })
+    .join('\n');
+}
+
+const plano = (s: string): string =>
+  s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+const NIEGA = /\b(?:no|ni|tampoco|cerrad[oa]s?|cerramos)\b/;
+const DIA = 'lunes|martes|miercoles|jueves|viernes|sabado|domingo';
+
+const oraciones = (texto: string): string[] => texto.split(/(\n+|(?<=[.!?])\s+)/);
+
+/** Las horas que dice la oración, en minutos. Ni precios, ni fechas, ni "1/2 kg". */
+function horas(o: string): number[] {
+  const salen: number[] = [];
+  const pon = (h: string, m: string | undefined, resto = '') => {
+    let n = Number(h);
+    if (n > 23) return;
+    if (n >= 1 && n <= 11 && /^\s*(?:hs?\b\.?|horas)?\s*(?:de|a|por) la (?:tarde|noche)/.test(resto)) n += 12;
+    salen.push(n * 60 + Number(m ?? 0));
+  };
+  for (const m of o.matchAll(/(?<![\d/$.,])(\d{1,2}):([0-5]\d)(?!\d)/g)) pon(m[1], m[2], o.slice(m.index! + m[0].length));
+  for (const m of o.matchAll(/\ba las (\d{1,2})(?![\d:.,/])/g)) pon(m[1], undefined, o.slice(m.index! + m[0].length));
+  for (const m of o.matchAll(/\bhasta las (\d{1,2})(?![\d:.,/])/g)) pon(m[1], undefined, o.slice(m.index! + m[0].length));
+  for (const m of o.matchAll(/(?<![\d/$.,:])(\d{1,2})\s*(?:hs|horas)\b/g)) pon(m[1], undefined, o.slice(m.index! + m[0].length));
+  for (const m of o.matchAll(/\bde (?:las )?\d{1,2}(?::\d{2})? a (?:las )?(\d{1,2})(?![\d:.,/])/g)) {
+    pon(m[1], undefined, o.slice(m.index! + m[0].length));
+  }
+  return salen;
+}
+
+/** Nombra esa fecha y ningún otro día: "29, 30 o 31" no cuenta. */
+function soloEseDia(o: string, fecha: string, hoy: string): boolean {
+  const dia = Number(fecha.slice(8, 10));
+  if (!nombra(o, fecha, hoy) && !new RegExp(`\\bel ${dia}(?![\\d/:.,])`).test(o)) return false;
+  return !nombraOtroDia(o, fecha, hoy);
+}
+
+function nombraOtroDia(o: string, fecha: string, hoy: string): boolean {
+  const dia = Number(fecha.slice(8, 10));
+  const semana = plano(diaCorto(fecha).split(' ')[0]);
+  if ([...o.matchAll(new RegExp(`\\b(?:${DIA})\\b`, 'g'))].some((m) => m[0] !== semana)) return true;
+  if ([...o.matchAll(/(?<![\d/$.,:])(\d{1,2})(?=\s*(?:de (?:diciembre|enero)|\/\s*\d{1,2}(?!\d)|,\s*\d{1,2}\b| (?:o|y) (?:el )?(?:\w+ )?\d{1,2}\b(?!:)))/g)]
+    .some((m) => Number(m[1]) >= 25 && Number(m[1]) !== dia)) return true;
+  if (/\bel (?:2[5-9]|30)(?![\d/:.,])/.test(o)) return true;
+  return fecha !== hoy && /\bhoy\b/.test(o);
+}
+
+const RETIRA = /\b(?:retir\w*|pas(?:as|ar|a|es|e)\b|busc\w*|te esper\w*|uber|venis|venir|vengas)/;
+const ABRE = /\b(?:abr\w+|atend\w+|estamos|el local (?:esta|abre)|horario del local|envi\w+|llev\w+|cadete)\b/;
+
+/** La franja de retiro está dicha: "abrimos de 8 a 18 y se retira de 11 a 16". */
+const diceLaFranja = (o: string): boolean => /\b11(?::00)?(?: ?hs)? (?:a|y|hasta) (?:las )?16\b/.test(o);
+
+/** La hora en que empieza una franja: "de 8 a 18", "desde las 9". */
+const arranques = (o: string): number[] =>
+  [...o.matchAll(/\b(?:de|desde) (?:las )?(\d{1,2})(?::(\d{2}))?(?: ?hs)?(?= (?:a|hasta) (?:las )?\d| en adelante|$|[.,!])/g)]
+    .filter((m) => Number(m[1]) <= 23)
+    .map((m) => Number(m[1]) * 60 + Number(m[2] ?? 0));
+
+interface Mala {
+  fecha: string;
+  retiro: boolean;
+}
+
+/**
+ * Las oraciones que dan para ese día una hora en la que ya cerró. El día se
+ * arrastra: "Lo retirás el jueves 31.\nDe 16:00 a 21:30" también está mal.
+ */
+function malas(texto: string, hoy: string): Map<number, Mala> {
+  const salen = new Map<number, Mala>();
+  const vigentes = Object.keys(HORARIOS_ESPECIALES).filter((f) => f >= hoy);
+  if (!vigentes.length) return salen;
+  let enTema: string | null = null;
+  let retirando = false;
+  oraciones(texto).forEach((cruda, k) => {
+    if (k % 2) return;
+    const o = plano(cruda);
+    const dicha = vigentes.find((f) => soloEseDia(o, f, hoy)) ?? null;
+    if (dicha !== null && dicha !== enTema) retirando = false;
+    if (dicha) enTema = dicha;
+    else if (enTema && nombraOtroDia(o, enTema, hoy)) enTema = null;
+    if (!enTema || NIEGA.test(o)) return;
+    const h = HORARIOS_ESPECIALES[enTema];
+    if (RETIRA.test(o)) retirando = true;
+    // Lo encargado de antes se retira en su franja; el mismo día vale hasta el cierre.
+    const retiro = enTema !== hoy && retirando && (RETIRA.test(o) || !ABRE.test(o));
+    const dichas = horas(o);
+    const mal =
+      dichas.some((x) => x > h.cierra) ||
+      (retiro &&
+        !diceLaFranja(o) &&
+        [...dichas, ...arranques(o)].some((x) => x < h.retiro.desde || x > h.retiro.hasta));
+    if (mal) salen.set(k, { fecha: enTema, retiro });
+  });
+  return salen;
+}
+
+/** La fecha para la que el mensaje da una hora con el local ya cerrado, o null. */
+export const horaFueraDelEspecial = (texto: string, hoy: string = localToday()): string | null =>
+  [...malas(texto, hoy).values()][0]?.fecha ?? null;
+
+const HORARIO_COMUN =
+  /de (?:las )?8(?::00)?(?: ?hs)? a (?:las )?13:30(?: ?hs)?,?(?: (?:y|o|u))?(?: de)? (?:las )?16(?::00)?(?: ?hs)? a (?:las )?21:30(?: ?hs\b\.?)?/gi;
+
+/** Pone el horario de ese día; el resto del mensaje no se toca. */
+export function corregirHoraEspecial(texto: string, hoy: string = localToday()): string {
+  const mal = malas(texto, hoy);
+  if (!mal.size) return texto;
+  return oraciones(texto)
+    .map((o, k) => {
+      const m = mal.get(k);
+      if (!m) return o;
+      const h = HORARIOS_ESPECIALES[m.fecha];
+      const cambiada = o.replace(HORARIO_COMUN, m.retiro ? h.retiro.texto : h.texto);
+      if (cambiada !== o && !horas(plano(cambiada)).some((x) => x > h.cierra)) return cambiada;
+      return m.retiro
+        ? `El ${diaCorto(m.fecha)} se retira ${h.retiro.texto}.`
+        : `El ${diaCorto(m.fecha)} el local abre ${h.texto}.`;
+    })
+    .join('')
+    .trim();
+}
+
+/**
+ * La franja de un pedido para ese día. `tarde` si empieza fuera del horario; si
+ * solo se pasa de un lado ("16:00 a 21:30"), se recorta. `retiro` es lo que se
+ * encarga de antes y se retira: va en la franja de retiro y no en la del local.
+ */
+export function franjaEspecial(
+  fecha: string | null | undefined,
+  hora: string | null | undefined,
+  retiro = false,
+): { tarde: boolean; hora: string | null | undefined } {
+  const h = horarioEspecial(fecha);
+  if (!h || !hora) return { tarde: false, hora };
+  const m = /^\s*(\d{1,2})(?:[:.](\d{2}))?\s*(?:hs)?\s*(?:(?:a|-|–)\s*(\d{1,2})(?:[:.](\d{2}))?\s*(?:hs)?)?\s*$/i.exec(hora);
+  if (!m) return { tarde: false, hora };
+  const abre = retiro ? h.retiro.desde : 0;
+  const cierra = retiro ? h.retiro.hasta : h.cierra;
+  const pide = Number(m[1]) * 60 + Number(m[2] ?? 0);
+  const hastaPide = m[3] === undefined ? null : Number(m[3]) * 60 + Number(m[4] ?? 0);
+  if (hastaPide === null) return { tarde: pide < abre || pide > cierra || (!retiro && pide >= cierra), hora };
+  if (pide >= cierra || hastaPide <= abre) return { tarde: true, hora };
+  if (pide >= abre && hastaPide <= cierra) return { tarde: false, hora };
+  const desde = Math.max(pide, abre);
+  const hasta = Math.min(hastaPide, cierra);
+  const hhmm = (x: number) => `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`;
+  return { tarde: false, hora: `${hhmm(desde)} a ${hhmm(hasta)}` };
+}

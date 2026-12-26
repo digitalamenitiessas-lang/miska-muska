@@ -43,6 +43,7 @@ import { esPanDulce } from '../policies/pan-dulce.js';
 import { rigeAnioNuevo } from '../policies/anio-nuevo.js';
 import { esPopurriNavideno, popurriSinStockHoy } from '../policies/popurri-manana.js';
 import { avisoDiasCerrados } from '../policies/dias-cerrados.js';
+import { avisoHorarioEspecial } from '../policies/horario-especial.js';
 import { normalizeWriting } from '../policies/writing.js';
 
 /** Marca que el modelo usa para cortar su respuesta en varias burbujas. */
@@ -535,6 +536,8 @@ export function buildDailyContext(input: DailyContextInput): string {
   ];
 
   // El 25/12 y el 1/1 (Agus, 23/12). Se va solo cuando pasan.
+  const especial = avisoHorarioEspecial(localToday(now));
+  if (especial) parts.push(especial);
   const diasCerrados = avisoDiasCerrados(localToday(now));
   if (diasCerrados) parts.push(diasCerrados);
 

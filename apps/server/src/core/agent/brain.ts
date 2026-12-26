@@ -72,6 +72,7 @@ import {
   rigeAnioNuevo,
 } from '../policies/anio-nuevo.js';
 import { fraseDeAgotado, muestraLosDosPopurri, nombraAlgoAgotado, popurriSinDefinir, preguntaPopurri } from '../policies/box-popurri.js';
+import { corregirHoraEspecial, horaFueraDelEspecial, horarioEspecial } from '../policies/horario-especial.js';
 import { corregirDiaCerrado, diaCorto, ofreceDiaCerrado, proximoDiaAbierto } from '../policies/dias-cerrados.js';
 import {
   corregirHorarioDegustacion,
@@ -449,6 +450,8 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
   let aliasRehecho = false;
   /** Una respuesta vacía o cortada se pide de nuevo una vez, con más margen. */
   let vacioReintentado = false;
+  /** Una hora después del cierre de un día con horario especial se rehace una vez. */
+  let horaEspecialRehecha = false;
   /** Callarse ante una pregunta se rechaza una vez. */
   let calladoRechazado = false;
   let maxTokens = MAX_TOKENS;
@@ -827,6 +830,32 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       if (diaCerrado) {
         log('warn', `OFRECE UN DÍA CERRADO OTRA VEZ, SE CORRIGE (${toolContext.conversation.id}).`);
         turn.bubbles = turn.bubbles.map((b) => corregirDiaCerrado(b)).filter(Boolean);
+      }
+      /*
+        EL 31/12 ABREN DE 8 A 18 Y SE RETIRA DE 11 A 16 (Agus, 26/12). El horario de siempre, con las
+        21:30, está en toda la ficha y le gana al del día: se rehace, y si vuelve
+        se corrige solo. Ver policies/horario-especial.ts.
+      */
+      const fueraEspecial = toolContext.excepcionHorario23
+        ? null
+        : horaFueraDelEspecial(turn.bubbles.join('\n'));
+      if (fueraEspecial && !horaEspecialRehecha && round < MAX_TOOL_ROUNDS - 1) {
+        horaEspecialRehecha = true;
+        log('warn', `HORA FUERA DEL HORARIO ESPECIAL (${fueraEspecial}), SE REHACE (${toolContext.conversation.id}).`);
+        messages.push({ role: 'assistant', content: text });
+        messages.push({
+          role: 'user',
+          content:
+            `[nota del sistema] Ese mensaje NO se mandó: el ${diaCorto(fueraEspecial)} el local abre ` +
+            `${horarioEspecial(fueraEspecial)!.texto}, de corrido, y lo que se encarga ` +
+            `para ese día se retira ${horarioEspecial(fueraEspecial)!.retiro.texto}. Diste otra hora. ` +
+            'Escribilo de nuevo con el que corresponda. Para el cliente es tu primer mensaje: no menciones esta nota.',
+        });
+        continue;
+      }
+      if (fueraEspecial) {
+        log('warn', `HORA FUERA DEL HORARIO ESPECIAL OTRA VEZ, SE CORRIGE (${toolContext.conversation.id}).`);
+        turn.bubbles = turn.bubbles.map((b) => corregirHoraEspecial(b)).filter(Boolean);
       }
       /*
         "COMBOS NO MANEJAMOS" (monitor, 23/12). Para la gente un combo es un box:

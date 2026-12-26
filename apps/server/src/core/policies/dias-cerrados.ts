@@ -63,7 +63,7 @@ const plano = (s: string): string =>
 const MESES: Record<string, string> = { '01': 'enero', '12': 'diciembre' };
 
 /** Las formas de nombrar un día cerrado, contando "hoy" y "mañana". */
-function nombra(oracion: string, fecha: string, hoy: string): boolean {
+export function nombra(oracion: string, fecha: string, hoy: string): boolean {
   const dia = Number(fecha.slice(8, 10));
   const mes = fecha.slice(5, 7);
   const n = dia === 1 ? '(?:1|1ro|1°|1º|primero)' : String(dia);

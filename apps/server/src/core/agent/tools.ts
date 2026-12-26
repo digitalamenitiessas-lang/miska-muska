@@ -90,6 +90,7 @@ export interface ToolDefinition {
 }
 
 import { diaCorto, esDiaCerrado, proximoDiaAbierto } from '../policies/dias-cerrados.js';
+import { franjaEspecial, horarioEspecial } from '../policies/horario-especial.js';
 import { esPopurri, preguntaPopurri } from '../policies/box-popurri.js';
 import { faltaLaFruta } from '../policies/rules.js';
 
@@ -1287,6 +1288,7 @@ export async function executeTool(
           })
         ) {
           draft.deliveryTime = esDomingo(draft.deliveryDate) ? '14:00 a 21:30' : '08:00 a 21:30';
+          draft.deliveryTime = franjaEspecial(draft.deliveryDate, draft.deliveryTime, draft.deliveryDate > localToday()).hora ?? null;
           horaDeclarada = draft.deliveryTime;
         }
 
@@ -1397,6 +1399,34 @@ export async function executeTool(
               'ese día está cerrado y preguntale si le sirve el día anterior o el ' +
               `${diaCorto(proximoDiaAbierto(draft.deliveryDate!))}.`,
           };
+        }
+
+        /*
+          EL 31/12 ABREN DE 8 A 18 Y LO ENCARGADO SE RETIRA DE 11 A 16 (Agus,
+          26/12). Fuera de eso no se carga; una franja que se pasa se recorta. Ver
+          policies/horario-especial.ts.
+        */
+        const especial = horarioEspecial(draft.deliveryDate);
+        if (!ctx.forzado && !ctx.excepcionHorario23 && especial) {
+          const retira = modalidad !== 'cadete-miska' && draft.deliveryDate! > localToday();
+          const franja = franjaEspecial(draft.deliveryDate, draft.deliveryTime, retira);
+          if (franja.tarde) {
+            log('warn', `PEDIDO DESPUÉS DEL CIERRE: ${draft.deliveryDate} ${draft.deliveryTime} (${ctx.conversation.id})`);
+            return {
+              ok: false,
+              error:
+                `No cargué el pedido: el ${diaCorto(draft.deliveryDate!)} ` +
+                (retira
+                  ? `los pedidos se retiran ${especial.retiro.texto}`
+                  : `el local abre ${especial.texto}`) +
+                ' y esa hora queda afuera. No digas que quedó anotado ni pases el alias. Decile ese ' +
+                'horario y preguntale si le sirve.',
+            };
+          }
+          if (franja.hora && franja.hora !== draft.deliveryTime) {
+            draft.deliveryTime = franja.hora;
+            horaDeclarada = franja.hora;
+          }
         }
 
         /*

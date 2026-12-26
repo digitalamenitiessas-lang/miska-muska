@@ -14,6 +14,7 @@
 
 import { localDiaDeLaSemana, localHour, localMinutes, localToday } from '../store/db.js';
 import { diaCorto, esDiaCerrado, proximoDiaAbierto } from './dias-cerrados.js';
+import { horarioEspecial } from './horario-especial.js';
 import type { BotSettings, CategoriaDeFabrica, Order, Product } from '../types/domain.js';
 
 export const POLICY_PROSE = `
@@ -1619,6 +1620,9 @@ export function horaDeApertura(settings: BotSettings, at = new Date()): number {
 /** true si estamos fuera del horario del local (hora de Tucumán). */
 export function isOutsideBusinessHours(settings: BotSettings, at = new Date()): boolean {
   if (esDiaCerrado(localToday(at))) return true;
+  // El 31/12 abren de 8 a 18. Ver policies/horario-especial.ts.
+  const especial = horarioEspecial(localToday(at));
+  if (especial) return localMinutes(at) < especial.abre || localMinutes(at) >= especial.cierra;
   const hour = localHour(at);
   return hour < horaDeApertura(settings, at) || hour >= settings.closeHour;
 }
@@ -1654,7 +1658,10 @@ export function sePuedenTomarPedidos(settings: BotSettings, at = new Date()): bo
   // El 25/12 y el 1/1 no se toma nada en todo el día. Ver policies/dias-cerrados.ts.
   if (esDiaCerrado(localToday(at))) return false;
   const desde = pedidosDesdeElDia(settings, at);
-  const hasta = aMinutos(settings.pedidosHasta);
+  // El 31/12 se cierra a las 18: después de esa hora no se toma nada más.
+  const especial = horarioEspecial(localToday(at));
+  const tope = aMinutos(settings.pedidosHasta);
+  const hasta = especial && tope !== null ? Math.min(tope, especial.cierra) : tope;
   // Sin ventana configurada no se bloquea nada: es una restricción, no un modo.
   if (desde === null || hasta === null || desde === hasta) return true;
 
