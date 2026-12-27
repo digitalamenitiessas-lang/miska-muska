@@ -60,7 +60,13 @@ import {
   sacarNoHayCombos,
   vaAPedirPorApp,
 } from '../policies/lo-que-dijo-la-clienta.js';
-import { aclararDiasPanDulce, corregirDiaPanDulce, panDulceCualquierDia } from '../policies/pan-dulce.js';
+import { corregirAntesDeTiempo, ofreceAntesDeTiempo } from '../policies/antes-de-tiempo.js';
+import {
+  aclararDiasPanDulce,
+  corregirDiaPanDulce,
+  corregirPreciosPanDulce,
+  panDulceCualquierDia,
+} from '../policies/pan-dulce.js';
 import {
   FRASE_ANIO_NUEVO,
   corregirAnioNuevo,
@@ -442,6 +448,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
   let diaCerradoRehecho = false;
   let popurriRehecho = false;
   let anioNuevoRehecho = false;
+  let antesDeTiempoRehecho = false;
   let envioNavidadRehecho = false;
   let envioPropioRehecho = false;
   let pagoRehecho = false;
@@ -815,6 +822,34 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       if (diasClaros) {
         log('warn', `DÍAS DE LOS PAN DULCES, SE ACLARAN (${toolContext.conversation.id}).`);
         turn.bubbles = diasClaros;
+      }
+      // Un solo precio para los tres sabores (27/12). Ver policies/pan-dulce.ts.
+      const conPrecios = corregirPreciosPanDulce(turn.bubbles.join('\n\u0000\n'), dailyContext.products);
+      if (conPrecios) {
+        log('warn', `PRECIO DE LOS PAN DULCES, SE CORRIGE (${toolContext.conversation.id}).`);
+        turn.bubbles = conPrecios.split('\n\u0000\n');
+      }
+      // Un día antes de que haya, o antes del que dio el local (27/12). Ver policies/antes-de-tiempo.ts.
+      const antesDeTiempo = ofreceAntesDeTiempo(turn.bubbles.join('\n'), history, localToday());
+      if (antesDeTiempo && !antesDeTiempoRehecho && round < MAX_TOOL_ROUNDS - 1) {
+        antesDeTiempoRehecho = true;
+        log('warn', `OFRECE ANTES DE TIEMPO (${antesDeTiempo.dijo}), SE REHACE (${toolContext.conversation.id}).`);
+        messages.push({ role: 'assistant', content: text });
+        messages.push({
+          role: 'user',
+          content:
+            `[nota del sistema] Ese mensaje NO se mandó por esta parte: "${antesDeTiempo.oracion.slice(0, 140)}". ` +
+            (antesDeTiempo.panDulce
+              ? 'Pan dulce hay recién a partir del martes 29: antes no se puede retirar ni encargar. '
+              : `El local ya dijo en esta charla que se puede a partir del ${diaCorto(antesDeTiempo.desde)}: no ofrezcas un día anterior. `) +
+            'Escribilo de nuevo con eso. Si el cliente no puede ese día, decíselo con amabilidad y no le ' +
+            'prometas otra cosa. Para el cliente es tu primer mensaje: no pidas disculpas ni menciones esta nota.',
+        });
+        continue;
+      }
+      if (antesDeTiempo) {
+        log('warn', `OFRECE ANTES DE TIEMPO OTRA VEZ, SE CORRIGE (${toolContext.conversation.id}).`);
+        turn.bubbles = turn.bubbles.map((b) => corregirAntesDeTiempo(b, history, localToday()));
       }
       /*
         EL 25/12 Y EL 1/1 ESTÁ CERRADO (Agus, 23/12). Si el mensaje ofrece algo

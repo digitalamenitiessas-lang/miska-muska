@@ -117,3 +117,75 @@ export function aclararDiasPanDulce(burbujas: string[], hoy: string, paraAnioNue
     b.replace(CUAL_TE_GUSTA, PREGUNTA_DIA_PAN_DULCE).replace(/(?:¿\s*)?\bcu[aá]l de esos d[ií]as[^?\n]*\?/i, 'Para qué día lo querés?'),
   );
 }
+
+/*
+  UN SOLO PRECIO PARA TODOS LOS PAN DULCES (27/12). A Guada le escribió "1/2 kg
+  $35.000 · 1/4 kg $20.000" y abajo los tres sabores, y el de dulce de leche y
+  garrapiñadas sale menos. El renglón no nombra ningún producto, así que el
+  control de precios no lo veía. Se corrige solo, con los precios del catálogo.
+*/
+const SABORES: [RegExp, RegExp][] = [
+  [/\bnutella\b|\bferrero\b/, /nutella/],
+  [/\bkinder\b/, /kinder/],
+  [/\bdulce de leche\b|\bgarrapin/, /dulce de leche/],
+];
+const TAMANIO_PRECIO = /\b1\/([24])(\s*kg\b[^\n$·|]{0,14}?)(\$\s?(?:\d{1,3}(?:\.\d{3})+|\d+))/gi;
+/** "2 pan dulces de 1/4 kg = $36.000" es una cuenta, no el precio de uno. */
+const ES_CUENTA = /\btotal\b|=|\b(?:son|serian|suman)\b|\b(?:[2-9]|\d\d|dos|tres|cuatro|cinco|seis)\s+(?:de |pan)/;
+const TRES_SABORES = /\b(?:tres|3|todos los|cada) sabor(?:es)?\b/;
+const pesos = (n: number): string => `$${n.toLocaleString('es-AR')}`;
+
+/** El texto con los precios de los pan dulces bien, o null si no había nada mal. */
+export function corregirPreciosPanDulce(texto: string, products: Pick<Product, 'name' | 'price'>[]): string | null {
+  if (!/\bpan(?:es)? dulces?\b/.test(plano(texto))) return null;
+  const precio = (sabor: RegExp, t: string): number | undefined =>
+    products.find((p) => esPanDulce(p) && sabor.test(plano(p.name)) && plano(p.name).includes(`1/${t} kg`))?.price;
+  // Solo el precio de OTRO pan dulce puesto en este: cualquier otro número puede ser una cuenta.
+  const deOtro = new Set(products.filter((p) => esPanDulce(p)).map((p) => p.price));
+  const lineas = texto.split('\n');
+  const saboresDe = (l: string): RegExp[] =>
+    /\bbudin|\bbox\b|\bmini\b/.test(plano(l)) ? [] : SABORES.filter(([dicho]) => dicho.test(plano(l))).map(([, s]) => s);
+  const nombrados = new Set(lineas.flatMap(saboresDe));
+  let cambio = false;
+  const nuevas = lineas.map((l, i) => {
+    const tamanios = [...l.matchAll(TAMANIO_PRECIO)];
+    if (!tamanios.length || /\bbudin|\bbox\b/.test(plano(l))) return l;
+    // "$20.000 (1/4 kg) o $35.000 (1/2 kg)": el precio va antes del tamaño. Y si ya está aclarado, listo.
+    if (/\$\s?\d[\d.]*\s*(?:\(|el de |por |x )?\s*1\/[24]/i.test(l) || /\(el de /.test(l)) return l;
+    if (ES_CUENTA.test(plano(l))) return l;
+    let sabores = saboresDe(l);
+    // "Pan dulce Kinder:" y los tamaños en los renglones de abajo.
+    for (let k = i - 1; !sabores.length && k >= 0; k--) {
+      if (!lineas[k]!.trim()) break;
+      if ([...lineas[k]!.matchAll(TAMANIO_PRECIO)].length && !saboresDe(lineas[k]!).length) continue;
+      sabores = saboresDe(lineas[k]!);
+      break;
+    }
+    if (sabores.length === 1) {
+      return l.replace(TAMANIO_PRECIO, (m, t: string, medio: string, dijo: string) => {
+        const bien = precio(sabores[0]!, t);
+        const n = Number(dijo.replace(/\D/g, ''));
+        if (!bien || n === bien || !deOtro.has(n)) return m;
+        cambio = true;
+        return `1/${t}${medio}${pesos(bien)}`;
+      });
+    }
+    // Renglón que no nombra ningún sabor, para todos: si alguno sale distinto, se aclara al lado.
+    if (saboresDe(l).length) return l;
+    const alcance = TRES_SABORES.test(plano(texto)) ? SABORES.map(([, s]) => s) : [...nombrados];
+    const distintos = alcance.filter((s) =>
+      tamanios.some((m) => {
+        const bien = precio(s, m[1]!);
+        return bien !== undefined && bien !== Number(m[3]!.replace(/\D/g, '')) && !texto.includes(bien.toLocaleString('es-AR'));
+      }),
+    );
+    if (alcance.length < 2 || distintos.length !== 1) return l;
+    const s = distintos[0]!;
+    const nombre = products.find((p) => esPanDulce(p) && s.test(plano(p.name)))!.name.replace(/^pan dulce (?:relleno )?(?:de )?/i, '').replace(/\s*1\/[24] kg$/i, '');
+    const suyos = tamanios.map((m) => `1/${m[1]} kg ${pesos(precio(s, m[1]!)!)}`).join(' · ');
+    cambio = true;
+    const [, cuerpo, cierre] = l.trimEnd().match(/^(.*?)(:?)$/)!;
+    return `${cuerpo} (el de ${nombre}: ${suyos})${cierre}`;
+  });
+  return cambio ? nuevas.join('\n') : null;
+}

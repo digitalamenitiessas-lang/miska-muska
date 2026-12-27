@@ -58,9 +58,10 @@ export function eligioEl31(charla: Mensaje[]): boolean {
     .some((m) => m.direction === 'in' && /\b31\b|\bjueves\b/.test(plano(m.text ?? '')));
 }
 
+// "Queda anotado para el 23", sin decir el mes, también es el 23/12 (27/12, Roxana). "El 23 de enero", no.
 const DIA_PASADO =
-  /\b(?:el |miercoles |jueves )?2[34]\s*(?:\/\s*12|de diciembre)\b|\bmiercoles 23\b|\bjueves 24\b/;
-const YA_FUE = /\b(?:fue|era|ya paso|retiraste|encargaste|pediste)\b/;
+  /\b(?:el |miercoles |jueves )?2[34]\s*(?:\/\s*12|de diciembre)\b|\bmiercoles 23\b|\bjueves 24\b|\bpara el (?:dia )?2[34]\b(?!\s*(?:\/|:|-|de (?:ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov)))/;
+const YA_FUE = /\b(?:fue|era|ya paso|ya pasaron|retiraste|encargaste|pediste)\b/;
 
 /** La oración que ofrece el 23 o el 24 de diciembre, o algo "para Navidad", cuando ya pasaron. */
 export function ofreceFechaPasada(texto: string, hoy: string): string | null {

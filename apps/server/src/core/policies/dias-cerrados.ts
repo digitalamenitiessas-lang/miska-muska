@@ -16,7 +16,7 @@ export const DIAS_CERRADOS: readonly string[] = ['2026-12-25', '2027-01-01'];
 export const esDiaCerrado = (fecha: string | null | undefined): boolean =>
   !!fecha && DIAS_CERRADOS.includes(fecha.slice(0, 10));
 
-const masDias = (fecha: string, n: number): string => {
+export const masDias = (fecha: string, n: number): string => {
   const d = new Date(`${fecha}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
