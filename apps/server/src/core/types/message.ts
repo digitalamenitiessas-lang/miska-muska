@@ -199,6 +199,12 @@ export interface SendResult {
   error?: string;
   /** true si el canal rechazó el envío por estar fuera de la ventana de 24 h. */
   outsideServiceWindow?: boolean;
+  /**
+   * true si el canal RECHAZÓ el envío por una falla pasajera: seguro que no salió
+   * y se puede repetir. Un corte por tiempo NO lo es: pudo haber salido, y
+   * repetirlo le manda dos veces lo mismo al cliente.
+   */
+  temporary?: boolean;
 }
 
 // ---------------------------------------------------------------------------

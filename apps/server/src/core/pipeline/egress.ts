@@ -43,7 +43,27 @@ export interface DeliverInput {
   };
   /** false para tests: envía sin simular tipeo. */
   humanize?: boolean;
+  /** Esperas entre reintentos, en ms. Solo para probar sin esperar de verdad. */
+  retryDelaysMs?: number[];
 }
+
+/*
+  CUANDO WHATSAPP SE CAE UN MOMENTO (28/12/2026).
+
+  Joha mandó la foto de un postre para año nuevo, Meta contestó "service
+  temporarily unavailable" y la respuesta no salió. Nadie lo supo: el mensaje
+  figuraba en el panel y ella quedó esperando tres horas.
+
+  Se reintenta solo lo que el canal rechazó seguro (`temporary`). Una persona del
+  local está mirando la pantalla, así que a ella se la hace esperar menos. Y si
+  tampoco sale, la charla queda marcada.
+*/
+const REINTENTOS_BOT_MS = [2_000, 5_000, 12_000];
+const REINTENTOS_PERSONA_MS = [1_500, 3_000];
+
+export const motivoDeNoSalio = (texto: string, seguro: boolean): string =>
+  `WhatsApp falló y ${seguro ? 'este mensaje NO le llegó' : 'puede que este mensaje no le haya llegado'}: ` +
+  `"${texto.replace(/\s+/g, ' ').slice(0, 90)}". Escribile desde acá.`;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -64,6 +84,8 @@ export async function deliver(input: DeliverInput): Promise<void> {
   };
 
   let first = true;
+  // Si ya falló uno con todos sus reintentos, el resto del turno no espera de nuevo.
+  let esperas = input.retryDelaysMs ?? (author === 'human' ? REINTENTOS_PERSONA_MS : REINTENTOS_BOT_MS);
   for (const content of contents) {
     for (const piece of degradeForChannel(content, adapter.capabilities)) {
       if (piece.kind === 'typing') {
@@ -119,7 +141,13 @@ export async function deliver(input: DeliverInput): Promise<void> {
         },
       };
 
-      const result = await adapter.send(message);
+      let result = await adapter.send(message);
+      for (const espera of esperas) {
+        if (result.ok || !result.temporary) break;
+        log('warn', `${adapter.id} falló, reintento en ${espera} ms (${conversation.id})`, result.error);
+        await sleep(espera);
+        result = await adapter.send(message);
+      }
       await repos.messages.setChannelMessageId(
         stored.id,
         result.channelMessageId ?? null,
@@ -134,7 +162,18 @@ export async function deliver(input: DeliverInput): Promise<void> {
             true,
             'Pasaron más de 24 h desde el último mensaje del cliente: solo se puede escribir con una plantilla aprobada.',
           );
+        } else {
+          // No pisa un cartel que ya esté prendido por otra cosa.
+          const actual = await repos.conversations.get(conversation.id);
+          if (!actual?.needsAttention) {
+            await repos.conversations.setAttention(
+              conversation.id,
+              true,
+              motivoDeNoSalio(text, Boolean(result.temporary)),
+            );
+          }
         }
+        esperas = [];
       }
 
       await repos.conversations.markOutbound(conversation.id, text);

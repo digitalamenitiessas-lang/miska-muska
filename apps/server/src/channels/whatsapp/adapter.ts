@@ -46,6 +46,16 @@ const CAPABILITIES: ChannelCapabilities = {
 /** Meta: "más de 24 h desde la última respuesta del cliente". */
 const OUTSIDE_WINDOW_CODES = new Set([131047, 131026]);
 
+/*
+  Rechazos pasajeros de Meta: el mensaje no salió y repetirlo suele andar.
+  1 y 2: servicio caído un momento · 131000: "something went wrong" · 131016:
+  servicio no disponible · 4, 80007, 130429, 131056: demasiados mensajes juntos.
+*/
+const TEMPORARY_CODES = new Set([1, 2, 4, 80007, 130429, 131000, 131016, 131056]);
+
+/** La conexión ni se abrió, así que es seguro que no salió nada. */
+const NEVER_CONNECTED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
+
 /**
  * Cuánto esperamos a que Graph conteste antes de darlo por perdido.
  *
@@ -533,11 +543,13 @@ export class WhatsAppAdapter implements ChannelAdapter {
           ok: false,
           error: `WhatsApp ${code}: ${json.error?.message ?? res.status}`,
           outsideServiceWindow: OUTSIDE_WINDOW_CODES.has(code),
+          temporary: TEMPORARY_CODES.has(code),
         };
       }
       return { ok: true, channelMessageId: json.messages?.[0]?.id };
     } catch (err) {
-      return { ok: false, error: (err as Error).message };
+      const causa = (err as { cause?: { code?: string } }).cause?.code ?? '';
+      return { ok: false, error: (err as Error).message, temporary: NEVER_CONNECTED.has(causa) };
     }
   }
 
