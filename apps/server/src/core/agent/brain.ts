@@ -61,6 +61,9 @@ import {
   vaAPedirPorApp,
 } from '../policies/lo-que-dijo-la-clienta.js';
 import { corregirAntesDeTiempo, ofreceAntesDeTiempo } from '../policies/antes-de-tiempo.js';
+import { corregirCadeteEnDomingo, ofreceCadeteEnDomingo } from '../policies/domingo-sin-cadete.js';
+import { corregirMerendar, niegaMerendar } from '../policies/merendar.js';
+import { aclararDulceDeLeche, ofreceConDulceDeLeche } from '../policies/sin-dulce-de-leche.js';
 import {
   aclararDiasPanDulce,
   corregirDiaPanDulce,
@@ -449,6 +452,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
   let popurriRehecho = false;
   let anioNuevoRehecho = false;
   let antesDeTiempoRehecho = false;
+  let datoMalRehecho = false;
   let envioNavidadRehecho = false;
   let envioPropioRehecho = false;
   let pagoRehecho = false;
@@ -850,6 +854,44 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       if (antesDeTiempo) {
         log('warn', `OFRECE ANTES DE TIEMPO OTRA VEZ, SE CORRIGE (${toolContext.conversation.id}).`);
         turn.bubbles = turn.bubbles.map((b) => corregirAntesDeTiempo(b, history, localToday()));
+      }
+      /*
+        TRES DATOS DEL LOCAL MAL DICHOS (27/12): el cadete un domingo, "no hay
+        lugar para merendar" y ofrecer con dulce de leche a quien pidió sin. Ver
+        policies/domingo-sin-cadete.ts, merendar.ts y sin-dulce-de-leche.ts.
+      */
+      const textoDatos = turn.bubbles.join('\n');
+      const cadeteDomingo = ofreceCadeteEnDomingo(textoDatos, history, localToday());
+      const sinMerienda = niegaMerendar(textoDatos);
+      const conDulce = ofreceConDulceDeLeche(textoDatos, history);
+      if ((cadeteDomingo || sinMerienda || conDulce.length) && !datoMalRehecho && round < MAX_TOOL_ROUNDS - 1) {
+        datoMalRehecho = true;
+        const notas = [
+          cadeteDomingo &&
+            `Hoy es DOMINGO y no hay cadete ni para desayunos o box: "${cadeteDomingo.slice(0, 120)}" está mal. Para hoy: manda un Uber a buscarlo (lo paga él) o lo retira en el local.`,
+          sinMerienda &&
+            `"${sinMerienda.slice(0, 120)}" es falso: SÍ se puede merendar en el local, las mesas son por orden de llegada y no se reservan. Invitalo a venir.`,
+          conDulce.length > 0 &&
+            `Pidió algo SIN dulce de leche y le ofreciste ${conDulce.join(', ')}, que lo llevan. Sacalos. Tampoco van los box ni desayunos que los traen.`,
+        ].filter(Boolean);
+        log('warn', `DATO MAL DICHO, SE REHACE (${toolContext.conversation.id}): ${notas.join(' ').slice(0, 200)}`);
+        messages.push({ role: 'assistant', content: text });
+        messages.push({
+          role: 'user',
+          content:
+            `[nota del sistema] Ese mensaje NO se mandó. ${notas.join(' ')} Escribilo de nuevo con eso bien. ` +
+            'Para el cliente es tu primer mensaje: no pidas disculpas ni menciones esta nota.',
+        });
+        continue;
+      }
+      if (cadeteDomingo || sinMerienda || conDulce.length) {
+        log('warn', `DATO MAL DICHO OTRA VEZ, SE CORRIGE (${toolContext.conversation.id}).`);
+        turn.bubbles = turn.bubbles
+          .map((b) => corregirMerendar(corregirCadeteEnDomingo(b, history, localToday())))
+          .filter(Boolean);
+        if (conDulce.length && turn.bubbles.length) {
+          turn.bubbles[turn.bubbles.length - 1] = aclararDulceDeLeche(turn.bubbles.at(-1)!, conDulce);
+        }
       }
       /*
         EL 25/12 Y EL 1/1 ESTÁ CERRADO (Agus, 23/12). Si el mensaje ofrece algo

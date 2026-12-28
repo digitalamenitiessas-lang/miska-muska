@@ -1795,8 +1795,8 @@ Cursos
 
 Reservas y cumpleaños en el local
 - Lo ÚNICO que se reserva es el cumpleaños, el día del cumpleaños, y solo para desayunar.
-  No se reservan mesas para merendar ni para ningún otro momento: la merienda es por orden
-  de llegada. Si preguntan por una reserva que no es un cumpleaños, se explica así, con
+  SÍ SE PUEDE MERENDAR EN EL LOCAL: hay mesas. Nunca digas que no hay lugar o que es solo
+  para llevar. Lo que no se hace es reservarlas: la merienda es por orden de llegada. Si preguntan por una reserva que no es un cumpleaños, se explica así, con
   amabilidad, y se los invita a venir igual.
 - Al cumpleañero le regalamos una mini torta y una infusión. Las opciones se muestran en el
   local, así que no las detalles por mensaje.
