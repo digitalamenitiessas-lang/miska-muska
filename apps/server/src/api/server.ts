@@ -79,6 +79,8 @@ export async function buildServer(deps: ApiDeps): Promise<FastifyInstance> {
   app.addHook('onRequest', async (req, reply) => {
     if (!config.adminToken) return;
     if (!req.url.startsWith('/api/')) return;
+    // La misma foto que ya se sirve sin clave en /media/:id. Ver `servirArchivo`.
+    if (req.method === 'GET' && /^\/api\/media\/[\w-]+$/.test(req.url)) return;
     // El EventSource del navegador no manda headers: se permite ?token=
     const query = req.query as Record<string, string | undefined>;
     const header = req.headers.authorization?.replace(/^Bearer\s+/i, '');
@@ -95,7 +97,7 @@ export async function buildServer(deps: ApiDeps): Promise<FastifyInstance> {
     que se expone es una foto de producto con un id imposible de adivinar, no
     datos de nadie.
   */
-  app.get('/media/:id', async (req: FastifyRequest, reply: FastifyReply) => {
+  const servirArchivo = async (req: FastifyRequest, reply: FastifyReply) => {
     const { id } = req.params as { id: string };
     const file = await deps.repos.media.get(id);
     if (!file) return reply.code(404).send({ error: 'No existe' });
@@ -127,7 +129,14 @@ export async function buildServer(deps: ApiDeps): Promise<FastifyInstance> {
       // Meta no vuelve a descargarla en cada mensaje.
       .header('cache-control', 'public, max-age=31536000, immutable')
       .send(file.bytes);
-  });
+  };
+  app.get('/media/:id', servirArchivo);
+  /*
+    Y también bajo /api, para el panel del local (29/12/2026): su wifi no llega
+    a la dirección pública de las fotos, y por el túnel solo pasa /api. Un <img>
+    no puede mandar la clave, así que va igual que la de arriba.
+  */
+  app.get('/api/media/:id', servirArchivo);
 
   app.get('/health', async () => ({
     ok: true,

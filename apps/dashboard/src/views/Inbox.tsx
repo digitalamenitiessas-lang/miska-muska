@@ -11,6 +11,7 @@ import {
   type Product,
   ultimaActividad,
 } from '../api';
+import { verArchivo } from '../base';
 import { CHANNEL_LABEL, Empty, ORDER_STATUS_LABEL, ORDER_STATUS_TONE, Pill, clock, money, timeAgo } from '../ui';
 import { prepararFoto } from '../imagen';
 import { ComandaPedido } from './Comanda';
@@ -1412,7 +1413,7 @@ function Cajon({
               title={`${f.label} — se manda al toque`}
               onClick={() => onFoto(f.url, f.label)}
             >
-              <img src={f.url} alt={f.label} loading="lazy" decoding="async" />
+              <img src={verArchivo(f.url)} alt={f.label} loading="lazy" decoding="async" />
               <span className="small">{f.label}</span>
             </button>
           ))}
@@ -1479,7 +1480,7 @@ function Adjunto({ message }: { message: Message }) {
   const payload = message.payload as
     | { url?: string; filename?: string; voice?: boolean; mediaError?: string }
     | null;
-  const url = payload?.url;
+  const url = verArchivo(payload?.url);
   const glifo = kind === 'image' ? '📷' : kind === 'audio' ? '🎤' : '📎';
 
   if (!url) {

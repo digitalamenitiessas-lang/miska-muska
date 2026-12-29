@@ -18,3 +18,25 @@
 export function desdeLaBase(archivo: string): string {
   return `${import.meta.env.BASE_URL}${archivo.replace(/^\//, '')}`;
 }
+
+/**
+ * true cuando se entró por el quick tunnel de Cloudflare: el link del local,
+ * cuyo wifi no llega a la dirección directa del servidor.
+ */
+export const porTunel = location.hostname.endsWith('.trycloudflare.com');
+
+/**
+ * La dirección para MOSTRAR una foto o un archivo.
+ *
+ * Se guardan con la dirección pública del servidor, que es la que bajan Meta y
+ * Telegram. Desde el local esa no abre, así que ahí se pide el mismo archivo por
+ * el link en el que ya están. Solo para `src` y `href`: lo que se guarda o se le
+ * manda a una clienta tiene que seguir siendo la pública.
+ */
+export function verArchivo(url: string): string;
+export function verArchivo(url: string | undefined): string | undefined;
+export function verArchivo(url: string | undefined): string | undefined {
+  if (!porTunel || !url) return url;
+  const id = /\/media\/([\w-]+)$/.exec(url)?.[1];
+  return id ? `/api/media/${id}` : url;
+}

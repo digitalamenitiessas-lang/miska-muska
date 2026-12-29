@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type Product, type Settings } from '../api';
+import { verArchivo } from '../base';
 import { CATEGORY_LABEL, claveCategoria, Empty, Pill, Switch, money } from '../ui';
 
 /**
@@ -231,7 +232,7 @@ Si es algo que hoy no hay, mejor apagalo ` +
                       title={p.imageUrl ? 'Cambiar la foto' : 'Cargar una foto'}
                       onClick={() => setEditandoFoto(p.id)}
                     >
-                      {p.imageUrl ? <img src={p.imageUrl} alt="" /> : <span>+</span>}
+                      {p.imageUrl ? <img src={verArchivo(p.imageUrl)} alt="" /> : <span>+</span>}
                     </button>
                     <span className="grow truncate" title={p.notes ?? p.name}>
                       {p.name}
@@ -410,8 +411,8 @@ function LaCarta({ products, toast }: { products: Product[]; toast: (t: string) 
       <div className="card-pad">
         <div className="row wrap" style={{ gap: 10, alignItems: 'flex-start' }}>
           {settings.cartaUrl ? (
-            <a href={settings.cartaUrl} target="_blank" rel="noreferrer" title="Ver la carta entera">
-              <img className="carta-mini" src={settings.cartaUrl} alt="La carta" />
+            <a href={verArchivo(settings.cartaUrl)} target="_blank" rel="noreferrer" title="Ver la carta entera">
+              <img className="carta-mini" src={verArchivo(settings.cartaUrl)} alt="La carta" />
             </a>
           ) : null}
           <div className="grow" style={{ minWidth: 0 }}>
@@ -467,14 +468,14 @@ function LaCarta({ products, toast }: { products: Product[]; toast: (t: string) 
         >
           {settings.cartaCafeteriaUrl ? (
             <a
-              href={settings.cartaCafeteriaUrl}
+              href={verArchivo(settings.cartaCafeteriaUrl)}
               target="_blank"
               rel="noreferrer"
               title="Ver la carta de cafetería"
             >
               <img
                 className="carta-mini"
-                src={settings.cartaCafeteriaUrl}
+                src={verArchivo(settings.cartaCafeteriaUrl)}
                 alt="La carta de cafetería"
                 loading="lazy"
               />
@@ -599,7 +600,7 @@ function FotoDialogo({
 
           <div className="foto-preview">
             {limpia && servible ? (
-              <img src={limpia} alt="" />
+              <img src={verArchivo(limpia)} alt="" />
             ) : (
               <span className="small muted">
                 {limpia

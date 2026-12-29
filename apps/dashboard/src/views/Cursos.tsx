@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type Course, type CourseSession, type CourseSignup, type CursoConTurnos } from '../api';
+import { verArchivo } from '../base';
 import { Empty, Pill, Switch, money } from '../ui';
 import { ComandaInscripcion } from './Comanda';
 
@@ -119,7 +120,7 @@ export function Cursos({
             <div className="card-pad">
               <div className="row" style={{ gap: 10, alignItems: 'flex-start' }}>
                 {course.imageUrl ? (
-                  <img className="curso-flyer" src={course.imageUrl} alt="" />
+                  <img className="curso-flyer" src={verArchivo(course.imageUrl)} alt="" />
                 ) : null}
                 <div className="grow" style={{ minWidth: 0 }}>
                   <div className="row" style={{ gap: 8 }}>
@@ -672,7 +673,7 @@ function CursoDialogo({
             </button>
             {imageUrl ? (
               <>
-                <img className="curso-flyer" src={imageUrl} alt="" />
+                <img className="curso-flyer" src={verArchivo(imageUrl)} alt="" />
                 <button className="btn btn-sm btn-ghost" onClick={() => setImageUrl('')}>
                   Quitar
                 </button>

@@ -8,6 +8,7 @@ import {
   type Message,
   type Order,
 } from '../api';
+import { verArchivo } from '../base';
 import { sinEtiquetaDeAdjunto } from './Inbox';
 import {
   CHANNEL_LABEL,
@@ -164,13 +165,13 @@ function Charla({ mensajes }: { mensajes: Message[] }) {
                 }`}
               >
                 {foto ? (
-                  <img className="bubble-foto" src={foto} alt={m.text} loading="lazy" decoding="async" />
+                  <img className="bubble-foto" src={verArchivo(foto)} alt={m.text} loading="lazy" decoding="async" />
                 ) : null}
                 {/* Un PDF o un audio no se abren desde una hoja que se imprime:
                     queda el link, y la bandeja los reproduce. El texto del
                     cliente va SIEMPRE: es lo que escribió, no una etiqueta. */}
                 {!foto && adjunto?.url ? (
-                  <a className="bubble-archivo" href={adjunto.url} target="_blank" rel="noreferrer">
+                  <a className="bubble-archivo" href={verArchivo(adjunto.url)} target="_blank" rel="noreferrer">
                     📎 {adjunto.filename ?? 'abrir el archivo'}
                   </a>
                 ) : null}

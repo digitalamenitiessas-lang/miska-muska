@@ -1,5 +1,7 @@
 /** Cliente HTTP del panel + tipos espejo del servidor. */
 
+import { porTunel } from './base';
+
 export type ChannelId = 'telegram' | 'whatsapp';
 export type ConversationMode = 'bot' | 'human' | 'muted';
 export type OrderStatus =
@@ -740,7 +742,6 @@ export function openStream(
   const token = getToken();
   const streamUrl = url(`/api/stream${token ? `?token=${encodeURIComponent(token)}` : ''}`);
   // Ese túnel nunca entrega el stream: ahí se pregunta de entrada.
-  const porTunel = window.location.hostname.endsWith('.trycloudflare.com');
   let source: EventSource | null = porTunel ? null : new EventSource(streamUrl);
   let retry: number | undefined;
 
