@@ -32,6 +32,8 @@ import { malasPalabras, sacarMalasPalabras } from '../policies/groserias.js';
 import { aclararQueVaConCookie, corregirPoteSolo, ofreceElPoteSolo } from '../policies/pote-con-cookie.js';
 import { corregirTotal } from '../policies/totales.js';
 import { corregirPreciosMal, preciosMalEnLista } from '../policies/precios.js';
+import { corregirPreciosDeTamano, preciosDeTamanoMal } from '../policies/precios-por-tamano.js';
+import { niegaLoQueHay } from '../policies/niega-lo-que-hay.js';
 import {
   DESDE_24_POPURRI,
   conFranjaDelPopurri,
@@ -453,6 +455,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
   let popurriAgotadoRehecho = false;
   let combosRehecho = false;
   let tamanoRehecho = false;
+  let negadoRehecho = false;
   let appRehecho = false;
   let diaCerradoRehecho = false;
   let popurriRehecho = false;
@@ -696,9 +699,11 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
         `corregirTotal`, justo abajo, rehace la suma.
       */
       const preciosMal = preciosMalEnLista(turn.bubbles.join('\n'), dailyContext.products);
-      if (preciosMal.length && !precioRehecho && round < MAX_TOOL_ROUNDS - 1) {
+      // Los dos tamaños en el mismo renglón (29/12). Ver policies/precios-por-tamano.ts.
+      const deTamano = preciosDeTamanoMal(turn.bubbles.join('\n'), dailyContext.products);
+      if ((preciosMal.length || deTamano.length) && !precioRehecho && round < MAX_TOOL_ROUNDS - 1) {
         precioRehecho = true;
-        const lista = preciosMal
+        const lista = [...preciosMal, ...deTamano]
           .map((m) => `${m.producto}: escribiste $${m.dijo}, el catálogo dice $${m.catalogo}`)
           .join('; ');
         log('warn', `PRECIO MAL, SE REHACE EL MENSAJE: ${lista}.`);
@@ -712,6 +717,10 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
             'No vuelvas a llamar herramientas: lo que hiciste con ellas ya quedó hecho.',
         });
         continue;
+      }
+      if (deTamano.length) {
+        log('warn', `PRECIO DE TAMAÑO MAL OTRA VEZ, SE CORRIGE (${toolContext.conversation.id}).`);
+        turn.bubbles = turn.bubbles.map((b) => corregirPreciosDeTamano(b, dailyContext.products));
       }
       /*
         LO APAGADO NO SE OFRECE (23/12). Ver policies/apagados.ts. "Hoy no nos
@@ -777,6 +786,39 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       }
       if (tamanosNegados.length) {
         log('warn', `DIJO QUE NO HAY UN TAMAÑO QUE SÍ HAY, OTRA VEZ (${toolContext.conversation.id}).`);
+      }
+      /*
+        "HOY NO NOS QUEDA" DE ALGO PRENDIDO (monitor, 29/12). Se rehace una vez;
+        si vuelve se anota, porque el producto puede estar deducido de la charla.
+        Ver policies/niega-lo-que-hay.ts.
+      */
+      const negados = niegaLoQueHay(
+        turn.bubbles.join('\n'),
+        history.map((m) => ({ deLaClienta: m.direction === 'in', texto: m.text ?? '' })),
+        dailyContext.products,
+      );
+      if (negados.length && !negadoRehecho && round < MAX_TOOL_ROUNDS - 1) {
+        negadoRehecho = true;
+        const cuales = negados
+          .map((n) => `${n.producto.name} ($${n.producto.price.toLocaleString('es-AR')})`)
+          .join(', ');
+        log('warn', `DIJO QUE HOY NO HAY ${cuales} Y SÍ HAY, SE REHACE (${toolContext.conversation.id}).`);
+        messages.push({ role: 'assistant', content: text });
+        messages.push({
+          role: 'user',
+          content:
+            '[nota del sistema] Ese mensaje NO se mandó: ' +
+            (negados.every((n) => n.nombrado)
+              ? `dijiste que hoy no hay ${cuales}, y en el catálogo figura DISPONIBLE HOY. `
+              : `dijiste que hoy no hay. Si hablabas de ${cuales}, está DISPONIBLE HOY en el catálogo. `) +
+            'Mirá la lista de disponibles y escribilo de nuevo: si está, decile que sí hay para hoy y seguí con el ' +
+            'pedido; si hablabas de otra cosa que de verdad no está, nombrala. Para el cliente es tu primer ' +
+            'mensaje: no pidas disculpas ni menciones esta nota.',
+        });
+        continue;
+      }
+      if (negados.length) {
+        log('warn', `DIJO QUE HOY NO HAY ALGO QUE SÍ HAY, OTRA VEZ (${toolContext.conversation.id}).`);
       }
       /*
         "BOX POPURRÍ" A SECAS (Agus, 23/12): hay dos, y se pregunta cuál antes de
