@@ -31,6 +31,20 @@ for (const [t, hoy, x] of [
   ['El jueves 31 de 8 a 18. El miércoles 30 es de 14 a 21 hs', H, false],
   ['Lo retirás el 31 de 11 a 16 hs. El sábado 2 abrimos hasta las 21:30', H, false],
   ['Hoy abrimos hasta las 21:30', '2027-01-02', false],
+  // Dos días en la misma oración (29/12).
+  ['Los podés encargar para el miércoles 30 (retira de 14 a 21 hs) o el jueves 31 (retira de 14 a 21 hs). Cuál te gusta?', '2026-12-29', true],
+  ['Lo retirás el 30 o el 31 de 14 a 21 hs', '2026-12-29', true],
+  ['Lo retirás el miércoles 30 de diciembre o el jueves 31 de diciembre de 14:00 a 21:00', '2026-12-29', true],
+  ['Podés retirarlo mañana de 14 a 21 hs o el jueves de 8 a 18 hs', '2026-12-29', true],
+  ['Retirás hoy de 14 a 21 hs o mañana de 14 a 21 hs', '2026-12-30', true],
+  ['El miércoles 30 abrimos hasta las 21:30 y el jueves 31 hasta las 21:30', '2026-12-29', true],
+  ['Lo retirás el miércoles 30 de 14 a 21 hs o el jueves 31 de 11 a 16 hs', '2026-12-29', false],
+  ['El 31 de 11 a 16 hs, o mañana de 14 a 21 hs', '2026-12-29', false],
+  ['El miércoles 30 abrimos de 8 a 13:30 y de 16 a 21:30, y el jueves 31 de 8 a 18 hs. Retirás cuando quieras', '2026-12-29', false],
+  ['Se encargan para el 29, 30 o 31 de diciembre y para año nuevo se retira de 14 a 21 hs', '2026-12-29', false],
+  ['Se encargan para el 29, 30 o 31 y los retirás el miércoles 30 de 14 a 21 hs', '2026-12-29', false],
+  ['Pan dulce $31.000, lo retirás el 30 de 14 a 21 hs', '2026-12-29', false],
+  ['Para el 31 no hay a las 19, el 30 sí', '2026-12-29', false],
 ] as const) {
   es(t.replace(/\n/g, ' / '), horaFueraDelEspecial(t, hoy) !== null, x);
   if (x) { const c = corregirHoraEspecial(t, hoy); console.log('   →', c.replace(/\n/g, ' / ')); es('corregido', horaFueraDelEspecial(c, hoy), null); }

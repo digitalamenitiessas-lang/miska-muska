@@ -85,6 +85,12 @@ function soloEseDia(o: string, fecha: string, hoy: string): boolean {
   return !nombraOtroDia(o, fecha, hoy);
 }
 
+function manana(hoy: string): string {
+  const d = new Date(`${hoy}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
 function nombraOtroDia(o: string, fecha: string, hoy: string): boolean {
   const dia = Number(fecha.slice(8, 10));
   const semana = plano(diaCorto(fecha).split(' ')[0]);
@@ -92,6 +98,8 @@ function nombraOtroDia(o: string, fecha: string, hoy: string): boolean {
   if ([...o.matchAll(/(?<![\d/$.,:])(\d{1,2})(?=\s*(?:de (?:diciembre|enero)|\/\s*\d{1,2}(?!\d)|,\s*\d{1,2}\b| (?:o|y) (?:el )?(?:\w+ )?\d{1,2}\b(?!:)))/g)]
     .some((m) => Number(m[1]) >= 25 && Number(m[1]) !== dia)) return true;
   if (/\bel (?:2[5-9]|30)(?![\d/:.,])/.test(o)) return true;
+  // "Mañana" es otro día, salvo que mañana sea esa fecha. "A la mañana" es la hora.
+  if (fecha !== manana(hoy) && /(?<!\b(?:la|de|esta|pasado)\s)\bmanana\b/.test(o)) return true;
   return fecha !== hoy && /\bhoy\b/.test(o);
 }
 
@@ -145,9 +153,92 @@ function malas(texto: string, hoy: string): Map<number, Mala> {
   return salen;
 }
 
+/*
+  CUANDO LA ORACIÓN NOMBRA DOS DÍAS (monitor, 29/12: "para el miércoles 30
+  (retira de 14 a 21 hs) o el jueves 31 (retira de 14 a 21 hs)"). `malas` las
+  deja pasar enteras, porque la hora puede ser del otro día. Acá se parte en
+  tramos: a cada día le toca lo que viene hasta que se nombra el siguiente.
+*/
+interface Tramo {
+  fecha: string;
+  retiro: boolean;
+  /** Dónde está la hora equivocada, en la oración. */
+  desde: number;
+  hasta: number;
+  /** "el 30 o el 31 de 14 a 21": la hora era del otro día, y va detrás de él. */
+  delOtro: number | null;
+}
+
+const RANGO = String.raw`(?:de|desde) (?:las )?\d{1,2}(?::\d{2})?(?: ?hs)? (?:a|hasta) (?:las )?\d{1,2}(?::\d{2})?(?: ?hs\b)?`;
+const HORA_DICHA = new RegExp(`\\b${RANGO}(?:,? (?:y|o) ${RANGO})?|\\b(?:a|hasta|desde) las \\d{1,2}(?::\\d{2})?(?: ?hs\\b)?`);
+const ALGUN_DIA = new RegExp(
+  `\\b(${DIA})\\b(?: (\\d{1,2})(?![\\d:]))?|(?<![\\d/$.,:])(\\d{1,2})(?!\\d|[:.]\\d|,\\d|\\s*(?:hs|horas|kg|min|porc|cuotas|%))|` +
+    '\\b(hoy)\\b|(?<!\\b(?:la|de|esta|pasado)\\s)\\b(manana)\\b|\\b((?:ano nuevo|fin de ano))\\b',
+  'g',
+);
+
+function tramosMalos(cruda: string, hoy: string): Tramo[] {
+  const o = plano(cruda);
+  // Los índices se usan sobre la oración con acentos: si no coinciden, no se toca.
+  if (o.length !== cruda.length) return [];
+  const salen: Tramo[] = [];
+  for (const fecha of Object.keys(HORARIOS_ESPECIALES).filter((f) => f >= hoy)) {
+    if (!nombraOtroDia(o, fecha, hoy)) continue;
+    const h = HORARIOS_ESPECIALES[fecha];
+    const dia = Number(fecha.slice(8, 10));
+    const semana = plano(diaCorto(fecha).split(' ')[0]);
+    // "El jueves" a secas es esa fecha solo si es el próximo jueves.
+    const estaSemana = Date.parse(fecha) - Date.parse(hoy) < 7 * 86_400_000;
+    const dias = [...o.matchAll(ALGUN_DIA)]
+      .filter((m) => m[3] === undefined || Number(m[3]) >= 25 || /\bel $/.test(o.slice(0, m.index)))
+      .map((m) => ({
+        i: m.index!,
+        fin: m.index! + m[0].length,
+        es:
+          (m[1] !== undefined && m[1] === semana && (m[2] === undefined ? estaSemana : Number(m[2]) === dia)) ||
+          (m[3] !== undefined && Number(m[3]) === dia) ||
+          (m[4] !== undefined && fecha === hoy) ||
+          (m[5] !== undefined && fecha === manana(hoy)),
+      }));
+    dias.forEach((d, k) => {
+      if (!d.es) return;
+      const tramo = o.slice(d.fin, dias[k + 1]?.i ?? o.length);
+      const hora = HORA_DICHA.exec(tramo);
+      if (!hora || NIEGA.test(tramo.slice(0, hora.index + hora[0].length))) return;
+      const desde = d.fin + hora.index;
+      const hasta = desde + hora[0].length;
+      // ¿Habla de retirar o de que abren? Manda lo último dicho antes de la hora.
+      const antes = o.slice(0, desde);
+      const ultimo = (r: RegExp) => [...antes.matchAll(new RegExp(r.source, 'g'))].at(-1)?.index ?? -1;
+      const retira = ultimo(RETIRA);
+      const abre = ultimo(ABRE);
+      const retiro = fecha !== hoy && (retira > abre || (abre < 0 && RETIRA.test(o)));
+      const dichas = [...hora[0].matchAll(/(\d{1,2})(?::(\d{2}))?/g)].map((m) => Number(m[1]) * 60 + Number(m[2] ?? 0));
+      if (!dichas.some((x) => x > h.cierra || (retiro && (x < h.retiro.desde || x > h.retiro.hasta)))) return;
+      const previo = dias[k - 1];
+      const union = previo && !previo.es ? /^( de \w+)?\s*(?:,|\b[oyu]\b)\s*(?:el )?$/.exec(o.slice(previo.fin, d.i)) : null;
+      salen.push({ fecha, retiro, desde, hasta, delOtro: union ? previo.fin + (union[1]?.length ?? 0) : null });
+    });
+  }
+  return salen;
+}
+
+const corregirTramos = (cruda: string, hoy: string): string =>
+  tramosMalos(cruda, hoy)
+    .sort((a, b) => b.desde - a.desde)
+    .reduce((t, m) => {
+      const h = HORARIOS_ESPECIALES[m.fecha];
+      const bien = m.retiro ? h.retiro.texto : h.texto;
+      const cambiada = t.slice(0, m.desde) + bien + t.slice(m.hasta);
+      if (m.delOtro === null) return cambiada;
+      return `${cambiada.slice(0, m.delOtro)} ${t.slice(m.desde, m.hasta)}${cambiada.slice(m.delOtro)}`;
+    }, cruda);
+
 /** La fecha para la que el mensaje da una hora con el local ya cerrado, o null. */
 export const horaFueraDelEspecial = (texto: string, hoy: string = localToday()): string | null =>
-  [...malas(texto, hoy).values()][0]?.fecha ?? null;
+  [...malas(texto, hoy).values()][0]?.fecha ??
+  oraciones(texto).flatMap((o) => tramosMalos(o, hoy))[0]?.fecha ??
+  null;
 
 const HORARIO_COMUN =
   /de (?:las )?8(?::00)?(?: ?hs)? a (?:las )?13:30(?: ?hs)?,?(?: (?:y|o|u))?(?: de)? (?:las )?16(?::00)?(?: ?hs)? a (?:las )?21:30(?: ?hs\b\.?)?/gi;
@@ -155,11 +246,10 @@ const HORARIO_COMUN =
 /** Pone el horario de ese día; el resto del mensaje no se toca. */
 export function corregirHoraEspecial(texto: string, hoy: string = localToday()): string {
   const mal = malas(texto, hoy);
-  if (!mal.size) return texto;
   return oraciones(texto)
     .map((o, k) => {
       const m = mal.get(k);
-      if (!m) return o;
+      if (!m) return corregirTramos(o, hoy);
       const h = HORARIOS_ESPECIALES[m.fecha];
       const cambiada = o.replace(HORARIO_COMUN, m.retiro ? h.retiro.texto : h.texto);
       if (cambiada !== o && !horas(plano(cambiada)).some((x) => x > h.cierra)) return cambiada;
