@@ -26,6 +26,13 @@ export function desdeLaBase(archivo: string): string {
 export const porTunel = location.hostname.endsWith('.trycloudflare.com');
 
 /**
+ * true también en la dirección fija del local (29/12), que pasa por Cloudflare. A
+ * diferencia del quick tunnel no frena los mensajes en vivo, así que solo cambia
+ * de dónde se piden las fotos.
+ */
+const porCloudflare = porTunel || location.hostname === 'miska.marcorossi.com.ar';
+
+/**
  * La dirección para MOSTRAR una foto o un archivo.
  *
  * Se guardan con la dirección pública del servidor, que es la que bajan Meta y
@@ -36,7 +43,7 @@ export const porTunel = location.hostname.endsWith('.trycloudflare.com');
 export function verArchivo(url: string): string;
 export function verArchivo(url: string | undefined): string | undefined;
 export function verArchivo(url: string | undefined): string | undefined {
-  if (!porTunel || !url) return url;
+  if (!porCloudflare || !url) return url;
   const id = /\/media\/([\w-]+)$/.exec(url)?.[1];
   return id ? `/api/media/${id}` : url;
 }
