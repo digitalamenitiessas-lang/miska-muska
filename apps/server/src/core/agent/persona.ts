@@ -387,7 +387,11 @@ function catalogoCompleto(products: Product[]): string {
   const lineas = [...porCategoria.entries()].map(
     ([categoria, lista]) =>
       `  ${categoria}: ${lista
-        .map((p) => `${p.name} [${p.id}] $${p.price.toLocaleString('es-AR')}`)
+        .map(
+          (p) =>
+            `${p.name} [${p.id}] $${p.price.toLocaleString('es-AR')}` +
+            (/\bpote\b/i.test(p.name) ? ' (NUNCA solo: va siempre con al menos 1 cookie)' : ''),
+        )
         .join(' · ')}`,
   );
   return (

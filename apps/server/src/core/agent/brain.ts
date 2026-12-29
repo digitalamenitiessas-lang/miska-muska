@@ -29,6 +29,7 @@ import { config } from '../../config.js';
 import { log } from '../events/bus.js';
 import { normalizeBubbles, suenaAEspana } from '../policies/writing.js';
 import { malasPalabras, sacarMalasPalabras } from '../policies/groserias.js';
+import { aclararQueVaConCookie, corregirPoteSolo, ofreceElPoteSolo } from '../policies/pote-con-cookie.js';
 import { corregirTotal } from '../policies/totales.js';
 import { corregirPreciosMal, preciosMalEnLista } from '../policies/precios.js';
 import {
@@ -457,6 +458,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
   let popurriRehecho = false;
   let anioNuevoRehecho = false;
   let groseriaRehecha = false;
+  let poteRehecho = false;
   let panDulceHoyRehecho = false;
   let antesDeTiempoRehecho = false;
   let datoMalRehecho = false;
@@ -650,6 +652,30 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       if (groserias.length) {
         log('warn', `MALA PALABRA OTRA VEZ, SE SACA (${toolContext.conversation.id}).`);
         turn.bubbles = turn.bubbles.map((b) => sacarMalasPalabras(b, deLaClienta)).filter(Boolean);
+      }
+      // El pote de helado no va solo (29/12). Ver policies/pote-con-cookie.ts.
+      const poteSolo = ofreceElPoteSolo(turn.bubbles.join('\n'));
+      if (poteSolo && !poteRehecho && round < MAX_TOOL_ROUNDS - 1) {
+        poteRehecho = true;
+        log('warn', `OFRECE EL POTE SOLO, SE REHACE (${toolContext.conversation.id}): ${poteSolo.slice(0, 90)}`);
+        messages.push({ role: 'assistant', content: text });
+        messages.push({
+          role: 'user',
+          content:
+            '[nota del sistema] Ese mensaje NO se mandó: ofrece el pote de helado solo, y va SIEMPRE con al menos ' +
+            'una cookie. Escribilo de nuevo con el total de pote + cookie ya sumado, sin decir que el pote se puede ' +
+            'llevar solo. Para el cliente es tu primer mensaje: no pidas disculpas ni menciones esta nota.',
+        });
+        continue;
+      }
+      if (poteSolo) {
+        log('warn', `OFRECE EL POTE SOLO OTRA VEZ, SE CORRIGE (${toolContext.conversation.id}).`);
+        turn.bubbles = turn.bubbles.map((b) => corregirPoteSolo(b, dailyContext.products)).filter(Boolean);
+      }
+      const poteSinAclarar = turn.bubbles.join('\n');
+      if (aclararQueVaConCookie(poteSinAclarar, dailyContext.products) !== poteSinAclarar) {
+        log('info', `Se aclara que el pote va con cookie (${toolContext.conversation.id}).`);
+        turn.bubbles = turn.bubbles.map((b) => aclararQueVaConCookie(b, dailyContext.products));
       }
       /*
         Termómetro del acento. Solo anota: ver `suenaAEspana`, que explica por qué
