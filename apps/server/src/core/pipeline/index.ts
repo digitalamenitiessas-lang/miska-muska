@@ -61,6 +61,7 @@ import {
   esNotaParaSiMismo,
   RESPUESTA_SIN_CONSULTA,
 } from '../policies/consultas.js';
+import { sacarMalasPalabras } from '../policies/groserias.js';
 import { motivoDeLaPromesa, prometeConsultar } from '../policies/promesas.js';
 import { afirmaQueQuedoAnotado, motivoDeAnotadoSinPedido } from '../policies/anotado-sin-pedido.js';
 import { juntarLosGlobitos } from '../policies/globitos.js';
@@ -2378,7 +2379,7 @@ export class Pipeline {
           return {
             kind: 'image' as const,
             url: f.url,
-            caption: hayTexto ? undefined : f.caption,
+            caption: hayTexto || !f.caption ? undefined : sacarMalasPalabras(f.caption) || undefined,
             /*
               El rótulo va SIEMPRE, se caiga o no el epígrafe. No sale al canal
               —la clienta ve la foto sola, como corresponde— pero queda en el

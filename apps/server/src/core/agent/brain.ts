@@ -28,6 +28,7 @@
 import { config } from '../../config.js';
 import { log } from '../events/bus.js';
 import { normalizeBubbles, suenaAEspana } from '../policies/writing.js';
+import { malasPalabras, sacarMalasPalabras } from '../policies/groserias.js';
 import { corregirTotal } from '../policies/totales.js';
 import { corregirPreciosMal, preciosMalEnLista } from '../policies/precios.js';
 import {
@@ -455,6 +456,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
   let diaCerradoRehecho = false;
   let popurriRehecho = false;
   let anioNuevoRehecho = false;
+  let groseriaRehecha = false;
   let panDulceHoyRehecho = false;
   let antesDeTiempoRehecho = false;
   let datoMalRehecho = false;
@@ -628,6 +630,26 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
         // Si esto aparece seguido, el prompt no está alcanzando. Es información
         // que hoy no existía en ningún lado.
         log('info', 'La guarda de escritura corrigió el turno', normalized.fixes);
+      }
+      // "Ay, boluda" (29/12). Ver policies/groserias.ts.
+      const deLaClienta = history.filter((m) => m.direction === 'in').map((m) => m.text ?? '').join('\n');
+      const groserias = malasPalabras(turn.bubbles.join('\n'), deLaClienta);
+      if (groserias.length && !groseriaRehecha && round < MAX_TOOL_ROUNDS - 1) {
+        groseriaRehecha = true;
+        log('warn', `MALA PALABRA (${groserias.join(', ')}), SE REHACE (${toolContext.conversation.id}).`);
+        messages.push({ role: 'assistant', content: text });
+        messages.push({
+          role: 'user',
+          content:
+            `[nota del sistema] Ese mensaje NO se mandó: dice "${groserias.join('", "')}". Es una clienta, no una ` +
+            'amiga: nunca uses insultos ni malas palabras, ni en chiste ni con cariño. Escribilo de nuevo, ' +
+            'cálido y con respeto. Para el cliente es tu primer mensaje: no pidas disculpas ni menciones esta nota.',
+        });
+        continue;
+      }
+      if (groserias.length) {
+        log('warn', `MALA PALABRA OTRA VEZ, SE SACA (${toolContext.conversation.id}).`);
+        turn.bubbles = turn.bubbles.map((b) => sacarMalasPalabras(b, deLaClienta)).filter(Boolean);
       }
       /*
         Termómetro del acento. Solo anota: ver `suenaAEspana`, que explica por qué
