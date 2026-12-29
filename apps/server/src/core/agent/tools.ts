@@ -67,7 +67,7 @@ import {
   esPopurriNavideno,
   popurriSinStockHoy,
 } from '../policies/popurri-manana.js';
-import { esPanDulce, fechaMalDePanDulce } from '../policies/pan-dulce.js';
+import { esPanDulce, fechaMalDePanDulce, sinPanDulceHoy } from '../policies/pan-dulce.js';
 import {
   FRASE_ANIO_NUEVO,
   RETIRO_ANIO_NUEVO,
@@ -580,7 +580,7 @@ const productView = (p: Product) => ({
     ? 'No hay frutillas por temporada: no se ofrece ni se encarga para ninguna fecha.'
     : !p.availableToday && rigeAnioNuevo(localToday()) && esDeNavidad(p)
     ? esPanDulce(p)
-      ? 'Hoy no hay. Decilo así: "A partir del martes 29 tendremos pan dulce. Te gustaría encargar para algún día?". Se encarga y se cobra directo SOLO para el 29, el 30 (retira de 14 a 21 hs) o el 31 (de 11 a 16 hs). Si dijo que es para año nuevo: el 30.'
+      ? `Hoy no hay. Decilo así: ${sinPanDulceHoy(localToday())}. Se cobra directo.`
       : 'Hoy no hay, pero SÍ se encarga y se cobra directo para el día que necesite. Para año nuevo se retira el 30 de 14 a 21 hs.'
     : (p.notes ?? undefined),
 });

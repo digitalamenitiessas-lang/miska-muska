@@ -115,6 +115,7 @@ export function mensajeConHorarioMal23(texto: string, desde24: number = DESDE_24
     (21/12 a la noche): una sola franja para los dos días siempre está mal en
     uno de los dos. Solo pasa si la franja cae dentro de las dos (14 a 16).
   */
+  if (mensajeConHorarioMal30(texto)) return true;
   for (const o of texto.split(/\n+|(?<=[.!?])\s+/)) {
     if (!LOS_DOS_DIAS.test(o)) continue;
     const horas = horasNombradas(o.replace(/\b2[34]\s*(\/\s*12|de diciembre)/gi, ''));
@@ -157,6 +158,96 @@ export function mensajeConHorarioMal23(texto: string, desde24: number = DESDE_24
 /** "el 23 o el 24", "miércoles 23 y jueves 24": los dos días en la misma frase, sin horas en el medio. */
 const LOS_DOS_DIAS = /\b23\b[^\d.\n]{0,30}\b24\b/i;
 
+/*
+  LA HORA DEL 30, Y SOLO LA DEL 30 (29/12). Esto corregía la oración entera: a
+  "el miércoles 30 (de 14 a 21 hs) o el jueves 31 (de 11 a 16 hs)" le pisaba el
+  31 con 14 a 21, y así le llegó a Rocio. Y a Augusto, con un desayuno para el
+  30 a las 9:30, el envío le salió "de 14 a 21 hs". Ahora se parte la oración
+  por día y se mira el tramo del 30; los envíos, los desayunos y las tortas no
+  tienen esa franja.
+*/
+const DIA_DICHO =
+  /\b(?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)\b(?:\s+(\d{1,2})(?![\d:]))?|(?<![\d/$.,:])(\d{1,2})(?!\d|[:.]\d|,\d|\s*(?:hs|hrs|h\b|horas|kg|min|porc|cuotas|%))|\bhoy\b(?!⁽)|(?<!\b(?:la|de|esta|pasado)\s)\bma[ñn]ana\b(?!⁽)/gi;
+const NO_ES_RETIRO = /\b(?:env[ií]\w*|llega\w*|llev\w*|cadete|recibe\w*|desayunos?|requete|tortas?)\b/i;
+const ES_RETIRO = /\b(?:retir|busc|pas[aá]s|uber)/i;
+const DE_FIESTAS = /navide|felices fiestas|degustaci|pan(?:es)? dulce|bud[ií]n(?:es)? rellen/i;
+const COLA_FECHA = /^\s*(?:\/\s*12|de diciembre)⁾?/i;
+const HORA_SUELTA =
+  /\b(a las|desde las|tipo|entre las|de)\s+\d{1,2}(?:[:.]\d{2})?\s*(?:hs|hrs|h|horas)?(?:\s*(?:a|y|hasta)\s*(?:las\s+)?\d{1,2}(?:[:.]\d{2})?\s*(?:hs|hrs|h|horas)?)?(\s*en adelante)?/gi;
+const PARTE_DEL_DIA = /\b(?:por|a) la ma[ñn]ana\b|\bde ma[ñn]ana\b|\bal mediod[ií]a\b/gi;
+
+interface TramoDel30 {
+  desde: number;
+  hasta: number;
+  falta: boolean;
+}
+
+/** Los tramos de la oración que hablan del 30: dónde empiezan, dónde terminan, y si le falta su hora. */
+function tramosDel30(o: string): TramoDel30[] {
+  if (NO_ES_RETIRO.test(o) && !ES_RETIRO.test(o)) return [];
+  const dias = [...o.matchAll(DIA_DICHO)]
+    .map((m) => {
+      const n = m[1] ?? m[2];
+      const i = m.index!;
+      const cola = COLA_FECHA.exec(o.slice(i + m[0].length))?.[0].length ?? 0;
+      return { i, fin: i + m[0].length + cola, n: n === undefined ? null : Number(n), suelto: m[2] !== undefined && !cola };
+    })
+    .filter((d) => !d.suelto || /\bel $/i.test(o.slice(0, d.i)) || (d.n! >= 25 && d.n! <= 31));
+  return dias.flatMap((d, k): TramoDel30[] => {
+    if (d.n !== 30) return [];
+    const sig = dias[k + 1];
+    const hasta = sig?.i ?? o.length;
+    const tramo = o.slice(d.fin, hasta);
+    // "El 30 o el 31 de 11 a 16": esa hora es del 31, y al 30 le falta la suya.
+    if (sig?.n === 31 && /^\s*(?:,|\b[oyu]\b)\s*(?:el )?$/i.test(tramo)) {
+      const del31 = o.slice(sig.fin, dias[k + 2]?.i ?? o.length);
+      return horasNombradas(del31).some((h) => h < DESDE) ? [{ desde: d.fin, hasta: d.fin, falta: true }] : [];
+    }
+    // "De 14 a 21 hs el miércoles 30": la hora puede venir antes, si no hay otro día.
+    const antes = k === 0 && !horasNombradas(tramo).length ? 0 : d.fin;
+    return [{ desde: antes, hasta, falta: false }];
+  });
+}
+
+const tramoMal30 = (t: string): boolean => {
+  const sinFecha = t.replace(/\b30\s*(?:\/\s*12|de diciembre)/gi, '');
+  if (horasNombradas(sinFecha).some((h) => h < DESDE || h > HASTA)) return true;
+  PARTE_DEL_DIA.lastIndex = 0;
+  return PARTE_DEL_DIA.test(sinFecha) && !/\bno\b/i.test(sinFecha);
+};
+
+const conOraciones = (texto: string): string[] => texto.split(/(\n+|(?<=[.!?])\s+)/);
+/** Un mensaje de un desayuno o una torta, sin nada de las fiestas. */
+const esDeOtraCosa = (texto: string): boolean => /desayuno|requete|torta/i.test(texto) && !DE_FIESTAS.test(texto);
+
+const mensajeConHorarioMal30 = (texto: string): boolean =>
+  !esDeOtraCosa(texto) &&
+  conOraciones(texto).some((o) => tramosDel30(o).some((t) => t.falta || tramoMal30(o.slice(t.desde, t.hasta))));
+
+const corregirHorario30 = (texto: string): string =>
+  esDeOtraCosa(texto)
+    ? texto
+    : conOraciones(texto)
+        .map((o) =>
+          tramosDel30(o)
+            .reverse()
+            .reduce((r, t) => {
+              if (t.falta) return `${r.slice(0, t.desde)} de 14 a 21 hs${r.slice(t.desde)}`;
+              const tramo = r.slice(t.desde, t.hasta);
+              if (!tramoMal30(tramo)) return r;
+              const bien = tramo
+                .replace(PARTE_DEL_DIA, 'de 14 a 21 hs')
+                .replace(HORA_SUELTA, (m) =>
+                  horasNombradas(m).some((h) => h < DESDE || h > HASTA)
+                    ? `de 14 a 21 hs${/\s$/.test(m) ? ' ' : ''}`
+                    : m,
+                )
+                .replace(/(de 14 a 21 hs)(?:\s*(?:y|,|o)?\s*\1)+/g, '$1');
+              return r.slice(0, t.desde) + bien + r.slice(t.hasta);
+            }, o),
+        )
+        .join('');
+
 const DEL_24 = /\b24\s*(\/\s*12|de diciembre)|jueves 24/i;
 
 function oracionesDel24(texto: string): string[] {
@@ -166,7 +257,7 @@ function oracionesDel24(texto: string): string[] {
 function oracionesDel23(texto: string): string[] {
   return texto
     .split(/\n+|(?<=[.!?])\s+/)
-    .filter((o) => /\b(23|30)\s*(\/\s*12|de diciembre)|mi[eé]rcoles (23|30)\b|\bel 30\b/i.test(o));
+    .filter((o) => /\b23\s*(\/\s*12|de diciembre)|mi[eé]rcoles 23\b/i.test(o));
 }
 
 /** El último recurso: en la oración del 23, la hora equivocada pasa a ser la franja. */
@@ -186,7 +277,7 @@ export function corregirHorario23(texto: string, desde24: number = DESDE_24): st
           : m,
       ),
     );
-  return texto
+  return corregirHorario30(texto)
     .split(/(\n+)/)
     .map((linea) => {
       if (LOS_DOS_DIAS.test(linea)) {
@@ -210,7 +301,7 @@ export function corregirHorario23(texto: string, desde24: number = DESDE_24): st
           ),
         );
       }
-      if (!/\b(23|30)\s*(\/\s*12|de diciembre)|mi[eé]rcoles (23|30)\b|\bel 30\b/i.test(linea)) return linea;
+      if (!/\b23\s*(\/\s*12|de diciembre)|mi[eé]rcoles 23\b/i.test(linea)) return linea;
       // Solo el tramo del 23: lo que viene después del 24 tiene su propia franja.
       const corte = linea.search(/\b(el |jueves )?24\b/i);
       const tramo23 = corte > 0 ? linea.slice(0, corte) : linea;

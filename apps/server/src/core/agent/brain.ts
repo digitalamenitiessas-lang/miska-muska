@@ -67,8 +67,12 @@ import { aclararDulceDeLeche, ofreceConDulceDeLeche } from '../policies/sin-dulc
 import {
   aclararDiasPanDulce,
   corregirDiaPanDulce,
+  corregirPanDulceDeHoy,
   corregirPreciosPanDulce,
+  estadoPanDulce,
   panDulceCualquierDia,
+  panDulceDeHoyMal,
+  sacarCualquierOtraFecha,
 } from '../policies/pan-dulce.js';
 import {
   FRASE_ANIO_NUEVO,
@@ -451,6 +455,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
   let diaCerradoRehecho = false;
   let popurriRehecho = false;
   let anioNuevoRehecho = false;
+  let panDulceHoyRehecho = false;
   let antesDeTiempoRehecho = false;
   let datoMalRehecho = false;
   let envioNavidadRehecho = false;
@@ -816,6 +821,32 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       if (panDulceCualquierDia(turn.bubbles.join('\n'), localToday())) {
         log('warn', `PAN DULCE PARA CUALQUIER DÍA, SE CORRIGE A 29/30/31 (${toolContext.conversation.id}).`);
         turn.bubbles = turn.bubbles.map(corregirDiaPanDulce);
+      }
+      // "El 30, el 31 o cualquier otra fecha" (29/12). Ver policies/pan-dulce.ts.
+      const sinOtraFecha = sacarCualquierOtraFecha(turn.bubbles.join('\n\u0000\n'), localToday());
+      if (sinOtraFecha) {
+        log('warn', `PAN DULCE PARA CUALQUIER OTRA FECHA, SE SACA (${toolContext.conversation.id}).`);
+        turn.bubbles = sinOtraFecha.split('\n\u0000\n');
+      }
+      // "A partir del martes 29" cuando ya es 29, o "retiralo hoy" con todos apagados (29/12).
+      const panHoyMal = panDulceDeHoyMal(turn.bubbles.join('\n'), dailyContext.products, localToday());
+      if (panHoyMal && !panDulceHoyRehecho && round < MAX_TOOL_ROUNDS - 1) {
+        panDulceHoyRehecho = true;
+        log('warn', `PAN DULCE DE HOY MAL DICHO, SE REHACE (${toolContext.conversation.id}): ${panHoyMal.slice(0, 90)}`);
+        messages.push({ role: 'assistant', content: text });
+        messages.push({
+          role: 'user',
+          content:
+            `[nota del sistema] Ese mensaje NO se mandó por esta parte: "${panHoyMal.slice(0, 140)}". ` +
+            `${estadoPanDulce(dailyContext.products, localToday())} ` +
+            'Escribilo de nuevo con eso, sin decir "a partir del martes 29". Para el cliente es tu ' +
+            'primer mensaje: no pidas disculpas ni menciones esta nota.',
+        });
+        continue;
+      }
+      if (panHoyMal) {
+        log('warn', `PAN DULCE DE HOY MAL DICHO OTRA VEZ, SE CORRIGE (${toolContext.conversation.id}).`);
+        turn.bubbles = turn.bubbles.map((b) => corregirPanDulceDeHoy(b, dailyContext.products, localToday())).filter(Boolean);
       }
       // Los tres días y "año nuevo, el 30" juntos se contradicen (Agus, 26/12). Ver policies/pan-dulce.ts.
       const diasClaros = aclararDiasPanDulce(

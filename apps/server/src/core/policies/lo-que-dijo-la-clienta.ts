@@ -112,7 +112,7 @@ export function fechaQueDijoLaClienta(
 /* ─────────────── combos ─────────────── */
 
 const NO_HAY_COMBOS =
-  /\b(?:(?:de momento|por ahora|por el momento)\s+)?(?:no\s+(?:manejamos|vendemos|tenemos|hacemos|trabajamos(?:\s+con)?)\s+combos(?:\s+como\s+tales)?|combos\s+no\s+(?:manejamos|vendemos|tenemos|hacemos))\b/i;
+  /\b(?:(?:de momento|por ahora|por el momento)\s+)?(?:no\s+(?:manejamos|vendemos|tenemos|hacemos|armamos|preparamos|ofrecemos|trabajamos(?:\s+con)?)\s+combos(?:\s+como\s+tales)?|combos\s+no\s+(?:manejamos|vendemos|tenemos|hacemos|armamos|preparamos|ofrecemos))\b/i;
 
 /** ¿El mensaje le dice a la clienta que no hay combos? */
 export const diceQueNoHayCombos = (texto: string): boolean =>
@@ -121,7 +121,7 @@ export const diceQueNoHayCombos = (texto: string): boolean =>
 /** Último recurso: esa frase pasa a decir que los combos son los box. */
 export function sacarNoHayCombos(texto: string): string {
   return texto.replace(
-    /(?:(?:de momento|por ahora|por el momento)\s+)?(?:no\s+(?:manejamos|vendemos|tenemos|hacemos|trabajamos(?:\s+con)?)\s+combos(?:\s+como\s+tales)?|combos\s+no\s+(?:manejamos|vendemos|tenemos|hacemos))[^.!?\n]*?(?=[,.!?\n]|$)/i,
+    /(?:(?:de momento|por ahora|por el momento)\s+)?(?:no\s+(?:manejamos|vendemos|tenemos|hacemos|armamos|preparamos|ofrecemos|trabajamos(?:\s+con)?)\s+combos(?:\s+como\s+tales)?|combos\s+no\s+(?:manejamos|vendemos|tenemos|hacemos|armamos|preparamos|ofrecemos))[^.!?\n]*?(?=[,.!?\n]|$)/i,
     'Nuestros combos son los box 🎁',
   );
 }

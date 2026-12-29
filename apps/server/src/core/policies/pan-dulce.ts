@@ -119,6 +119,135 @@ export function aclararDiasPanDulce(burbujas: string[], hoy: string, paraAnioNue
 }
 
 /*
+  EL 29 YA LLEGÓ (monitor, 29/12). El mismo martes seguía diciendo "a partir del
+  martes 29 tendremos pan dulce", a otra le dijo "a partir de mañana", y a
+  Agostina "podés retirarlo hoy" con todos apagados. Desde el 29 lo que vale es
+  el catálogo: lo prendido se retira hoy y lo demás se encarga para los días que
+  quedan. Lo mismo leen el catálogo del modelo, la herramienta y la guarda.
+*/
+type DelDia = Pick<Product, 'name' | 'availableToday'>;
+const saborDe = (p: DelDia): string =>
+  p.name.trim().replace(/^pan dulce (?:relleno )?(?:de )?/i, '').replace(/\s*1\/[24]\s*kg$/i, '').trim();
+
+/** Cómo se dice que un pan dulce hoy no está. */
+export function sinPanDulceHoy(hoy: string): string {
+  if (hoy < PRIMER_DIA) {
+    return `"A partir del martes 29 tendremos pan dulce. ${PREGUNTA_DIA_PAN_DULCE}". Se toma SOLO para el 29, el 30 (retira de 14 a 21 hs) o el 31 (de 11 a 16 hs). Si dijo que es para año nuevo: el 30`;
+  }
+  const dias = diasDeRetiroPanDulce(hoy);
+  return dias
+    ? `"Hoy no nos queda, pero lo podés encargar para ${dias}". Para ninguna otra fecha` +
+        (hoy === PRIMER_DIA ? '. Si dijo que es para año nuevo: el 30' : '')
+    : '"Ya no nos queda". No se encarga para ninguna otra fecha';
+}
+
+/** El estado del día en una línea, para la nota al modelo. */
+export function estadoPanDulce(products: DelDia[], hoy: string): string {
+  const pan = products.filter((p) => esPanDulce(p));
+  const lista = (hay: boolean): string => pan.filter((p) => p.availableToday === hay).map((p) => p.name).join(', ');
+  const dias = diasDeRetiroPanDulce(hoy);
+  return (
+    `Para retirar HOY hay: ${lista(true) || 'ninguno'}. HOY NO hay: ${lista(false) || 'todos están'}. ` +
+    (dias ? `Todos se pueden encargar para ${dias}, y para ninguna otra fecha.` : 'No se encargan para otra fecha.')
+  );
+}
+
+const PAN = /\bpan(?:es)? dulces?\b/;
+const VIEJO_29 = /\b(?:a partir|desde)\s+(?:del?|el)\s+(?:el\s+)?(?:martes\s+)?(?:29|martes)\b/;
+const DESDE_MANANA = /\b(?:a partir de|desde|recien)\s+manana\b/;
+const HOY_SI = /\b(?:retir\w*|llev\w*|pas(?:ar|as|a)\b|busc\w*|tenemos|hay|quedan?|disponibles?)\b/;
+/** "El budín relleno de dulce de leche" no es un sabor de pan dulce. */
+const BUDIN = /\bbudin(?:es)?(?: rellenos?)?(?: de)? (?:dulce de leche|nutella(?: y ferrero)?|ferrero)/g;
+const HOY_NO = /\bno\b|\bagot|\bya no\b/;
+const conBarraN = (t: string): string[] => t.split(/(\n+|(?<=[.!?])\s+)/);
+
+/** Las oraciones que dicen mal qué pan dulce hay hoy o desde cuándo. Se numeran como las parte `conBarraN`. */
+function panDulceMal(texto: string, products: DelDia[], hoy: string): number[] {
+  if (hoy < PRIMER_DIA || hoy > HASTA || !PAN.test(plano(texto))) return [];
+  const pan = products.filter((p) => esPanDulce(p));
+  if (!pan.length) return [];
+  const hayHoy = (s: RegExp): boolean => pan.some((p) => p.availableToday && s.test(plano(p.name)));
+  const nombrados = (t: string): RegExp[] => SABORES.filter(([d]) => d.test(plano(t).replace(BUDIN, ''))).map(([, s]) => s);
+  const salen: number[] = [];
+  let enTema = false;
+  let ultimos: RegExp[] = [];
+  conBarraN(texto).forEach((cruda, k) => {
+    if (k % 2) return;
+    const o = plano(cruda).replace(/\bmini pan(?:es)? dulces?\b/g, 'mini');
+    if (PAN.test(o)) enTema = true;
+    // Un box o una torta cambian de tema: también se retiran hoy.
+    else if (/\b(?:box|torta|budin(?:es)?|desayuno)\b/.test(o)) enTema = false;
+    if (!enTema) return;
+    const suyos = nombrados(cruda);
+    ultimos = [...new Set([...ultimos, ...suyos])];
+    if (VIEJO_29.test(o) || (hoy > PRIMER_DIA && /\b(?:martes|el) 29\b/.test(o))) return void salen.push(k);
+    if (DESDE_MANANA.test(o) && pan.some((p) => p.availableToday)) return void salen.push(k);
+    // "Los otros (Nutella y Kinder) hoy no nos quedan", con el de Nutella prendido.
+    const niega = cruda.split(/\bpero\b|;|—/i).some((parte) => {
+      const t = plano(parte);
+      const no = t.search(/\bno\s+(?:nos\s+|me\s+)?(?:quedan?|hay|tenemos)\b/);
+      return (
+        no >= 0 && /\bhoy\b/.test(t) && !/1\/[24]|\bcuarto\b|\bmedio\b/.test(t) &&
+        !/\b(?:tenemos|hay|quedan?)\b/.test(t.slice(0, no)) && (nombrados(parte).length
+          ? nombrados(parte).some(hayHoy)
+          : PAN.test(t) && !/\bbudin/.test(t) && pan.some((p) => p.availableToday))
+      );
+    });
+    if (niega) return void salen.push(k);
+    if (!/\bhoy\b/.test(o) || HOY_NO.test(o) || !HOY_SI.test(o) || /\?\s*$/.test(o)) return;
+    const mira = suyos.length ? suyos : ultimos;
+    const mal = mira.length ? mira.some((s) => !hayHoy(s)) : !pan.some((p) => p.availableToday);
+    if (mal) salen.push(k);
+  });
+  return salen;
+}
+
+/** La oración que dice mal qué pan dulce hay hoy, o null. */
+export function panDulceDeHoyMal(texto: string, products: DelDia[], hoy: string): string | null {
+  const [k] = panDulceMal(texto, products, hoy);
+  return k === undefined ? null : conBarraN(texto)[k]!.trim();
+}
+
+/** Último recurso: la primera de esas oraciones dice lo que hay, y las otras se van. */
+export function corregirPanDulceDeHoy(texto: string, products: DelDia[], hoy: string): string {
+  const mal = panDulceMal(texto, products, hoy);
+  if (!mal.length) return texto;
+  const hay = [...new Set(products.filter((p) => esPanDulce(p) && p.availableToday).map(saborDe))];
+  const dias = diasDeRetiroPanDulce(hoy);
+  const verdad =
+    (hay.length ? `De pan dulce, para hoy tenemos ${hay.map((x) => `el de ${x}`).join(', ')}.` : 'Hoy no nos queda pan dulce.') +
+    (dias ? ` Lo podés encargar para ${dias}.` : '');
+  return conBarraN(texto)
+    .map((o, k) => (k === mal[0] ? verdad : mal.includes(k) ? '' : o))
+    .join('')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/*
+  "PARA ESE DÍA, EL 30 O EL 31, O PARA CUALQUIER OTRA FECHA QUE NECESITES" (29/12,
+  Pablo). `panDulceCualquierDia` no lo veía porque los tres días están dichos.
+*/
+const O_CUALQUIER_OTRA =
+  /\s*,?\s*(?:(?:o|y)\s+)?(?:tambi[eé]n\s+)?(?:para\s+)?cualquier\s+otr[ao]\s+(?:fecha|d[ií]a)(?:\s+que\s+(?:lo\s+|los\s+)?(?:necesites|quieras|prefieras))?/i;
+
+/** El texto sin esa parte, o null si no la dice de los pan dulces. */
+export function sacarCualquierOtraFecha(texto: string, hoy: string): string | null {
+  if (hoy > HASTA) return null;
+  let cambio = false;
+  const nuevo = conBarraN(texto)
+    .map((o) => {
+      const t = plano(o);
+      if (!PAN.test(t) || !DICE_CUANDO.test(t.replace(/\$\s?[\d.]+/g, '')) || !O_CUALQUIER_OTRA.test(o)) return o;
+      cambio = true;
+      return o.replace(O_CUALQUIER_OTRA, '');
+    })
+    .join('');
+  return cambio ? nuevo : null;
+}
+
+/*
   UN SOLO PRECIO PARA TODOS LOS PAN DULCES (27/12). A Guada le escribió "1/2 kg
   $35.000 · 1/4 kg $20.000" y abajo los tres sabores, y el de dulce de leche y
   garrapiñadas sale menos. El renglón no nombra ningún producto, así que el

@@ -60,6 +60,9 @@ const PROMETE: RegExp[] = [
   // `ve[or]` y no `ver`: "dame un minuto que lo VEO con el local" es la forma
   // más común de las tres y se escapaba por una letra.
   /\b(dejame que|deja que|dame un|permitime)\b[^.!?]{0,40}\b(chequ|consult|pregunt|fij|ve[or])/,
+  // "Dejame chequear cuál es… en un ratito te confirmo" (29/12): sin el "que", y con el plazo adelante.
+  /\bdejame (chequear|consultar|preguntar|averiguar|fijarme)\b/,
+  /\b(en un (rato|ratito|toque)|enseguida|en breve|a la brevedad)\b[^.!?]{0,12}\bte (lo )?(confirm|avis|respond|contest)(o|amos|an)\b/,
   /\blo (chequeo|consulto|pregunto|averiguo)\b/,
   /\bte (confirmo|aviso|respondo|contesto)\b[^.!?]{0,30}\b(a la brevedad|en un rato|enseguida|ahora|ya mismo|en breve|en un ratito)\b/,
   /\b(consulto|chequeo|pregunto)\b[^.!?]{0,30}\bcon (la |el )?(cocina|encargada|local|equipo|chicas)\b/,

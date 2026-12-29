@@ -39,7 +39,7 @@ import {
 } from '../policies/rules.js';
 import { localToday } from '../store/db.js';
 import { esDeNavidad, ventaNocturnaNavidadActiva } from '../policies/venta-nocturna-navidad.js';
-import { esPanDulce } from '../policies/pan-dulce.js';
+import { esPanDulce, sinPanDulceHoy } from '../policies/pan-dulce.js';
 import { rigeAnioNuevo } from '../policies/anio-nuevo.js';
 import { esPopurriNavideno, popurriSinStockHoy } from '../policies/popurri-manana.js';
 import { avisoDiasCerrados } from '../policies/dias-cerrados.js';
@@ -693,7 +693,7 @@ export function buildDailyContext(input: DailyContextInput): string {
         : seAgoto(p)
           ? ' [SE AGOTÓ, no hay más: no se ofrece, no se encarga para ninguna fecha y no se manda su foto. Quien ya lo tenía encargado lo retira igual]'
         : esPanDulce(p) && localToday() <= '2026-12-31'
-          ? ' [hoy no hay; decilo así: "A partir del martes 29 tendremos pan dulce. Te gustaría encargar para algún día?". Se toma SOLO para el 29, el 30 (retira de 14 a 21 hs) o el 31 (de 11 a 16 hs). Si dijo que es para año nuevo: el 30]'
+          ? ` [hoy no hay; decilo así: ${sinPanDulceHoy(localToday())}]`
         : rigeAnioNuevo(localToday()) && esDeNavidad(p)
           ? ' [hoy no hay; SÍ se encarga y se cobra directo para el día que necesite, sin consultar. Para año nuevo: el 30 de 14 a 21 hs]'
         : faltaLaFruta(p)
