@@ -329,6 +329,40 @@ export async function buildServer(deps: ApiDeps): Promise<FastifyInstance> {
     req.raw.on('error', cleanup);
   });
 
+  /*
+    LO MISMO QUE /api/stream, PERO PREGUNTANDO (29/12/2026).
+
+    El wifi del local no llega a la VPS y entran por un quick tunnel de
+    Cloudflare, que no deja pasar una respuesta abierta: en 30 segundos el
+    stream entregó 32 KB directo y cero por el túnel. El local tenía que
+    recargar la página para ver cada mensaje.
+
+    La consulta se queda esperando hasta que pasa algo, o 20 segundos, y ahí
+    contesta y termina. Una respuesta que termina sí atraviesa el túnel, y el
+    mensaje llega igual de rápido que con el stream.
+  */
+  app.get('/api/eventos', async (req: FastifyRequest, reply: FastifyReply) => {
+    const { desde } = req.query as { desde?: string };
+    reply.header('cache-control', 'no-store');
+    const hay = bus.desde(desde);
+    if (hay.perdido || hay.events.length) return hay;
+    await new Promise<void>((resolve) => {
+      const listo = () => {
+        clearTimeout(tope);
+        soltar();
+        reply.raw.off('close', listo);
+        resolve();
+      };
+      const tope = setTimeout(listo, 20_000);
+      const soltar = bus.subscribe((event) => {
+        // Un turno emite varios seguidos: un respiro para mandarlos juntos.
+        if (event.type !== 'log') setTimeout(listo, 80);
+      });
+      reply.raw.on('close', listo);
+    });
+    return bus.desde(desde);
+  });
+
   // --- API de gestión -----------------------------------------------------
 
   await registerManagementRoutes(app, deps);

@@ -226,6 +226,8 @@ export default function App() {
         case 'hello':
           // (Re)conexión: puede que se hayan cargado pedidos mientras no estábamos.
           setOrderTick((t) => t + 1);
+          // Sin stream no hay repaso de lo último: se pide todo de nuevo.
+          if (event.recargar) void loadShell();
           break;
         case 'order':
           setOrderTick((t) => t + 1);

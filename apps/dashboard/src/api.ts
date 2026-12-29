@@ -658,7 +658,7 @@ export const api = {
 // ---------------------------------------------------------------------------
 
 export type LiveEvent =
-  | { type: 'hello'; at: string }
+  | { type: 'hello'; at: string; recargar?: boolean }
   | { type: 'message'; conversationId: string; message: Message }
   | { type: 'conversation'; conversation: Conversation }
   | { type: 'order'; order: Order }
@@ -687,13 +687,72 @@ export function openStream(
   // 3 s para siempre. Un bucle de reconexión que no puede funcionar.
   if (apiBaseFaltante) return () => undefined;
 
+  /*
+    PLAN B: PREGUNTAR (29/12/2026).
+
+    El link del local pasa por un quick tunnel de Cloudflare que retiene el
+    stream: conecta, no da error y no entrega nada. Si en unos segundos no llegó
+    ni el `hello`, se cierra y se usa /api/eventos, que contesta apenas pasa
+    algo. No usa timers entre consultas a propósito: el navegador los frena a
+    uno por minuto cuando la pestaña queda atrás.
+  */
+  let cerrado = false;
+  let silencio: number | undefined;
+  let corte: AbortController | undefined;
+  const preguntar = async () => {
+    let cursor = '';
+    while (!cerrado) {
+      const esta = new AbortController();
+      corte = esta;
+      // El servidor contesta a los 20 s como mucho: pasado esto, se perdió.
+      const tope = window.setTimeout(() => esta.abort(), 35_000);
+      try {
+        const r = await request<{ events: LiveEvent[]; cursor: string; perdido: boolean }>(
+          `/api/eventos?desde=${encodeURIComponent(cursor)}`,
+          { signal: esta.signal },
+        );
+        window.clearTimeout(tope);
+        if (cerrado) return;
+        cursor = r.cursor;
+        onStatus?.(true);
+        if (r.perdido) onEvent({ type: 'hello', at: new Date().toISOString(), recargar: true });
+        for (const event of r.events) {
+          onEvent(event);
+          // De a uno, como llegan por el stream: juntos, React muestra solo el último.
+          await new Promise<void>((seguir) => {
+            const canal = new MessageChannel();
+            canal.port1.onmessage = () => {
+              canal.port1.close();
+              seguir();
+            };
+            canal.port2.postMessage(0);
+          });
+        }
+      } catch {
+        window.clearTimeout(tope);
+        if (cerrado) return;
+        onStatus?.(false);
+        await new Promise((seguir) => window.setTimeout(seguir, 3000));
+      }
+    }
+  };
+
   const token = getToken();
   const streamUrl = url(`/api/stream${token ? `?token=${encodeURIComponent(token)}` : ''}`);
-  let source: EventSource | null = new EventSource(streamUrl);
+  // Ese túnel nunca entrega el stream: ahí se pregunta de entrada.
+  const porTunel = window.location.hostname.endsWith('.trycloudflare.com');
+  let source: EventSource | null = porTunel ? null : new EventSource(streamUrl);
   let retry: number | undefined;
 
   const attach = (es: EventSource) => {
+    window.clearTimeout(silencio);
+    silencio = window.setTimeout(() => {
+      es.close();
+      source = null;
+      void preguntar();
+    }, 8000);
     es.onmessage = (event) => {
+      window.clearTimeout(silencio);
       try {
         onEvent(JSON.parse(event.data) as LiveEvent);
       } catch {
@@ -701,6 +760,7 @@ export function openStream(
       }
     };
     es.onerror = () => {
+      window.clearTimeout(silencio);
       es.close();
       onStatus?.(false);
       // EventSource reconecta solo, pero si el servidor se reinicia conviene
@@ -711,9 +771,13 @@ export function openStream(
       }, 3000);
     };
   };
-  attach(source);
+  if (source) attach(source);
+  else void preguntar();
 
   return () => {
+    cerrado = true;
+    corte?.abort();
+    window.clearTimeout(silencio);
     if (retry) window.clearTimeout(retry);
     source?.close();
     source = null;

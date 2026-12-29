@@ -421,6 +421,8 @@ export function Inbox({
     if (lastEvent.type === 'conversation' && lastEvent.conversation.id === selected) {
       void loadDetail(selected);
     }
+    // Se perdieron eventos (ver el plan B en api.ts): la charla abierta también se pide de nuevo.
+    if (lastEvent.type === 'hello' && lastEvent.recargar) void loadDetail(selected, true);
     // `tick` fuerza la reevaluación aunque el objeto del evento sea idéntico.
   }, [tick, lastEvent, selected, loadDetail]);
 
