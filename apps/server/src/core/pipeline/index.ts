@@ -62,6 +62,13 @@ import {
   RESPUESTA_SIN_CONSULTA,
 } from '../policies/consultas.js';
 import { sacarMalasPalabras } from '../policies/groserias.js';
+import {
+  daElPedidoPorHecho,
+  motivoPedidoViejo,
+  pedidoViejoSinStock,
+  RESPUESTA_PEDIDO_VIEJO,
+  type PedidoViejo,
+} from '../policies/comprobante-viejo.js';
 import { motivoDeLaPromesa, prometeConsultar } from '../policies/promesas.js';
 import { afirmaQueQuedoAnotado, motivoDeAnotadoSinPedido } from '../policies/anotado-sin-pedido.js';
 import { juntarLosGlobitos } from '../policies/globitos.js';
@@ -545,6 +552,14 @@ export class Pipeline {
     }
   }
 
+  async #pedidoViejo(conversationId: string): Promise<PedidoViejo | null> {
+    const [pedidos, products] = await Promise.all([
+      this.#repos.orders.list({ conversationId, limit: 5 }),
+      this.#repos.products.list(),
+    ]);
+    return pedidoViejoSinStock(pedidos, products);
+  }
+
   async #avisarSiEsComprobante(
     conversation: Conversation,
     stored: StoredMessage,
@@ -612,6 +627,8 @@ export class Pipeline {
         pedidoSinCobrar = rescatado;
         ventaSinFila = false;
       }
+      // Pagó algo de otro día que ya no hay: el cartel lo dice. Ver comprobante-viejo.ts.
+      const viejo = ventaSinFila ? await this.#pedidoViejo(conversation.id) : null;
 
       /*
         EL AVISO DICE CÓMO SALE EL PEDIDO.
@@ -675,9 +692,11 @@ export class Pipeline {
         : inscripcion
           ? `[comprobante] Mirá la transferencia y confirmá la inscripción de ` +
             `${inscripcion.fullName}, que está pendiente de pago.`
-          : '[comprobante] Cargá este pedido con el botón de la ficha: mandó la transferencia ' +
-            'y no hay ningún pedido cargado en esta charla. Si no, queda cobrado y sin ' +
-            'registrar en ningún lado.';
+          : viejo
+            ? motivoPedidoViejo(viejo)
+            : '[comprobante] Cargá este pedido con el botón de la ficha: mandó la transferencia ' +
+              'y no hay ningún pedido cargado en esta charla. Si no, queda cobrado y sin ' +
+              'registrar en ningún lado.';
 
       /*
         LA MISMA ALERTA, APAGADA A MANO, NO VUELVE SOLA.
@@ -1352,6 +1371,34 @@ export class Pipeline {
       el alias y el titular correctos, que no transfiera si no coincide, y se
       avisa al local. Reemplaza todo el turno para que no salga dos veces.
     */
+    /*
+      PAGÓ UN PEDIDO DE OTRO DÍA Y ALGO YA NO HAY (30/12): no se da por hecho.
+      Ver policies/comprobante-viejo.ts. Vale hasta que escriba una persona del
+      local, que es quien sabe qué se puede hacer.
+    */
+    let pagoViejo = false;
+    const desdeElComprobante = history.slice(
+      history.findLastIndex(
+        (m) => m.direction === 'in' && (m.contentKind === 'image' || m.contentKind === 'document'),
+      ),
+    );
+    if (
+      !openOrders.some((o) => o.status !== 'cancelado') &&
+      elComprobanteEntroRecien(history) &&
+      llegoComprobante(history, [settings.transferAlias, settings.transferAliasCursos]) &&
+      !desdeElComprobante.some((m) => m.direction === 'out' && m.author === 'human') &&
+      turn.bubbles.some((b) => daElPedidoPorHecho(b))
+    ) {
+      const viejo = await this.#pedidoViejo(conversationId);
+      if (viejo) {
+        log('warn', `PAGÓ UN PEDIDO VIEJO SIN STOCK (${conversationId}): #${viejo.numero}, no se confirma.`);
+        turn.bubbles = [RESPUESTA_PEDIDO_VIEJO];
+        pagoViejo = true;
+        await repos.conversations.setAttention(conversationId, true, motivoPedidoViejo(viejo));
+        const marcada = await repos.conversations.get(conversationId);
+        if (marcada) bus.emit({ type: 'conversation', conversation: marcada });
+      }
+    }
     const titularNoCoincide =
       !!ultimoEntrante.text &&
       diceQueElTitularNoCoincide(ultimoEntrante.text) &&
@@ -2114,7 +2161,9 @@ export class Pipeline {
       Si el turno ya escaló, no se toca: esa charla ya está marcada y el cartel
       del modelo dice más que este.
     */
-    if (!escalate && !guardaEscalo) {
+    // El del pedido viejo ya tiene su cartel, que dice qué falta: no se pisa.
+    if (pagoViejo) alertaDeGuarda = true;
+    if (!escalate && !guardaEscalo && !pagoViejo) {
       for (const contenido of contents) {
         if (contenido.kind !== 'text') continue;
         if (!prometeConsultar(contenido.text)) continue;
@@ -2338,6 +2387,7 @@ export class Pipeline {
     );
     if (
       tip &&
+      !pagoViejo &&
       !yaLoDiceEsteTurno &&
       elComprobanteEntroRecien(history) &&
       !yaMandamosElTip(history)

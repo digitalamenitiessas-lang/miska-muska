@@ -32,6 +32,7 @@ import { malasPalabras, sacarMalasPalabras } from '../policies/groserias.js';
 import { aclararQueVaConCookie, corregirPoteSolo, ofreceElPoteSolo } from '../policies/pote-con-cookie.js';
 import { corregirTotal } from '../policies/totales.js';
 import { corregirPreciosMal, preciosMalEnLista } from '../policies/precios.js';
+import { corregirPreciosDeGrupo, preciosDeGrupoMal } from '../policies/precios-por-grupo.js';
 import { corregirPreciosDeTamano, preciosDeTamanoMal } from '../policies/precios-por-tamano.js';
 import { niegaLoQueHay } from '../policies/niega-lo-que-hay.js';
 import {
@@ -701,9 +702,11 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       const preciosMal = preciosMalEnLista(turn.bubbles.join('\n'), dailyContext.products);
       // Los dos tamaños en el mismo renglón (29/12). Ver policies/precios-por-tamano.ts.
       const deTamano = preciosDeTamanoMal(turn.bubbles.join('\n'), dailyContext.products);
-      if ((preciosMal.length || deTamano.length) && !precioRehecho && round < MAX_TOOL_ROUNDS - 1) {
+      // Varios sabores con un solo precio (30/12). Ver policies/precios-por-grupo.ts.
+      const deGrupo = preciosDeGrupoMal(turn.bubbles.join('\n'), dailyContext.products);
+      if ((preciosMal.length || deTamano.length || deGrupo.length) && !precioRehecho && round < MAX_TOOL_ROUNDS - 1) {
         precioRehecho = true;
-        const lista = [...preciosMal, ...deTamano]
+        const lista = [...preciosMal, ...deTamano, ...deGrupo]
           .map((m) => `${m.producto}: escribiste $${m.dijo}, el catálogo dice $${m.catalogo}`)
           .join('; ');
         log('warn', `PRECIO MAL, SE REHACE EL MENSAJE: ${lista}.`);
@@ -717,6 +720,10 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
             'No vuelvas a llamar herramientas: lo que hiciste con ellas ya quedó hecho.',
         });
         continue;
+      }
+      if (deGrupo.length) {
+        log('warn', `PRECIO DE GRUPO MAL OTRA VEZ, SE ACLARA (${toolContext.conversation.id}).`);
+        turn.bubbles = turn.bubbles.map((b) => corregirPreciosDeGrupo(b, dailyContext.products));
       }
       if (deTamano.length) {
         log('warn', `PRECIO DE TAMAÑO MAL OTRA VEZ, SE CORRIGE (${toolContext.conversation.id}).`);
