@@ -89,6 +89,7 @@ import {
   retiroMalDeAnioNuevo,
   rigeAnioNuevo,
 } from '../policies/anio-nuevo.js';
+import { elComprobanteEntroRecien } from '../policies/cookies.js';
 import { agotadosQueNombra, fraseDeAgotado, muestraLosDosPopurri, popurriSinDefinir, preguntaPopurri, yaLoCompro } from '../policies/box-popurri.js';
 import { corregirHoraEspecial, horaFueraDelEspecial, horarioEspecial } from '../policies/horario-especial.js';
 import { corregirDiaCerrado, diaCorto, ofreceDiaCerrado, proximoDiaAbierto } from '../policies/dias-cerrados.js';
@@ -862,7 +863,10 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       */
       const comprados = [...dailyContext.openOrders, ...(dailyContext.ultimosPedidos ?? [])];
       const agotados = agotadosQueNombra(turn.bubbles.join('\n'), dailyContext.products).filter(
-        (p) => !yaLoCompro(comprados, p, localToday()),
+        (p) =>
+          !yaLoCompro(comprados, p, localToday()) &&
+          // Ya mandó el comprobante: lo resuelve el pipeline, que se lo pasa al local.
+          !(elComprobanteEntroRecien(history) && comprados.some((o) => o.items.some((i) => i.productId === p.id))),
       );
       if (agotados.length && !popurriAgotadoRehecho && round < MAX_TOOL_ROUNDS - 1) {
         popurriAgotadoRehecho = true;

@@ -8,8 +8,9 @@ import { readFileSync } from 'node:fs';
 import {
   daElPedidoPorHecho,
   motivoPedidoViejo,
+  pagoAlgoAgotado,
   pedidoViejoSinStock,
-  RESPUESTA_PEDIDO_VIEJO,
+  respuestaPedidoViejo,
 } from '../src/core/policies/comprobante-viejo.js';
 import { corregirPreciosDeGrupo, preciosDeGrupoMal } from '../src/core/policies/precios-por-grupo.js';
 import type { Order, Product } from '../src/core/types/domain.js';
@@ -44,7 +45,12 @@ ver(!pedidoViejoSinStock([orden({ status: 'listo', paid: 68000 }, ['Box Felices 
 ver(!pedidoViejoSinStock([orden({ createdAt: '2026-12-30T12:00:00Z', number: 9 } as never, ['Muffin pistacho']), orden({}, ['Box Felices Fiestas'])], cat, HOY), 'manda el último pedido de la charla');
 ver(daElPedidoPorHecho('Perfecto, tu pedido quedó encargado 🎄\n\nLo retirás el jueves 31 de diciembre'), 'reconoce "quedó encargado"');
 ver(daElPedidoPorHecho('Recibido! Ya nos ponemos a armar tu Box'), 'y "nos ponemos a armar"');
-ver(!daElPedidoPorHecho(RESPUESTA_PEDIDO_VIEJO), 'la respuesta nueva no da nada por hecho');
+const r = pagoAlgoAgotado([orden({ status: 'borrador', createdAt: '2026-12-30T15:50:00Z' }, ['Box Felices Fiestas'])], cat);
+ver(r?.faltan.join() === 'Box Felices Fiestas', 'el de Rocío: borrador de hoy, box agotado, mandó el comprobante');
+if (r) console.log('     ', motivoPedidoViejo(r));
+ver(!pagoAlgoAgotado([orden({ status: 'listo', paid: 45000 }, ['Box Felices Fiestas'])], cat), 'si el local ya lo cobró, no se toca');
+ver(!pagoAlgoAgotado([orden({ status: 'borrador' }, ['Muffin pistacho'])], cat), 'un pedido con todo en stock se confirma igual');
+ver(![v, r].some((x) => x && daElPedidoPorHecho(respuestaPedidoViejo(x))), 'la respuesta nueva no da nada por hecho');
 ver(!daElPedidoPorHecho('Buen día! Recibido 🙌🏼 Te sirve ese horario?'), 'un acuse de recibo pasa');
 
 console.log('\nUn precio para varios');

@@ -4,7 +4,7 @@
  *   npx tsx scripts/probar-felices-agotado.mts [mensajes.json productos.json]
  */
 import { readFileSync } from 'node:fs';
-import { agotadosQueNombra, fraseDeAgotado, yaLoCompro } from '../src/core/policies/box-popurri.js';
+import { agotadosQueNombra, fraseDeAgotado, preguntaPopurri, yaLoCompro } from '../src/core/policies/box-popurri.js';
 import { niegaElPopurri } from '../src/core/policies/anio-nuevo.js';
 import { fotosDeBoxQueFaltan } from '../src/core/policies/fotos-de-box.js';
 import { seAgoto, seEncargaProducto } from '../src/core/policies/rules.js';
@@ -52,7 +52,29 @@ ver(!yaLoCompro([o({ status: 'borrador', paid: 0 })], ff, '2026-12-30'), 'un bor
 ver(!yaLoCompro([o({ status: 'cancelado', paid: 0 })], ff, '2026-12-30') && !yaLoCompro([o({ deliveryDate: '2026-12-23' })], ff, '2026-12-30'), 'ni uno cancelado ni el que ya retiró');
 const fotos = fotosDeBoxQueFaltan({ textos: ['Te paso las opciones 🎁'], fotosDelTurno: 0, products: cat, history: [{ direction: 'in', text: 'qué box te queda?', contentKind: 'text', author: 'human' }] as never, hayPedido: false, hoy: '2026-12-30' }).map((x) => x.name);
 ver(fotos.join() === 'Box Popurrí Navideño,Box Degustación,Pan dulce Kinder 1/2 kg', `las fotos salen sin ese: ${fotos.join(', ')}`);
-console.log('\n' + fraseDeAgotado('Box Felices Fiestas', cat));
+
+console.log('\nCon el Popurrí Navideño y las cookies también apagados (12:58)');
+const off = [ff, p('Box Popurrí Navideño', 30000, false), p('Box Degustación', 48000, true), p('Box Papá Noel', 25000, false), p('Box cookies edición navideña', 22000, false), { ...p('Box popurrí desayuno', 36000, true), category: 'desayunos' }];
+ver(seAgoto(off[1]!) && !seEncargaProducto(off[1]!) && seAgoto(off[4]!) && !seAgoto(off[2]!) && !seAgoto(off[5]!), 'apagado = agotado; el Degustación y el de desayuno siguen');
+ver(seAgoto(p('Box Degustación', 48000, false)), 'si apagan el Degustación, se frena solo');
+for (const [t, x] of [
+  ['Para mañana sí! Querés encargar el Box Popurrí Navideño para mañana a ese horario?', 'Box Popurrí Navideño'],
+  ['Tu Box Popurrí Navideño quedó encargado 🎄 Lo podés retirar el jueves 31', 'Box Popurrí Navideño'],
+  ['El Box Felices Fiestas se agotó 🙈 pero podés encargar el Box Popurrí Navideño ($30.000)', 'Box Popurrí Navideño'],
+  ['El Box Popurrí Navideño hoy no nos queda, pero lo podés encargar para el día que necesites', 'Box Popurrí Navideño'],
+  ['El Box Popurrí Navideño hoy no nos queda, pero se encargan para otro día. El Box Degustación sale $48.000', 'Box Popurrí Navideño'],
+  ['2 Box Popurrí Navideño 🎄\n\nCada uno sale $30.000', 'Box Popurrí Navideño'],
+  ['El Box cookies edición navideña sale $22.000', 'Box cookies edición navideña'],
+  ['El Box Popurrí Navideño se agotó 🙈 pero te puedo ofrecer el Box Degustación ($48.000)', ''],
+  ['El Box Popurrí Navideño no nos queda, pero podés encargar el Box Degustación', ''],
+  ['El Box Popurrí Navideño y el Felices Fiestas se agotaron 🙈', ''],
+  ['Box popurrí desayuno - $36.000', ''],
+  ['El Box Degustación ($48.000) trae 16 porciones', ''],
+  [fraseDeAgotado('Box Popurrí Navideño', off), ''],
+  [preguntaPopurri(off) ?? 'x', ''],
+] as const) ver(n(t, off) === x, `${x ? 'frena' : 'pasa'}: ${t.replace(/\n/g, ' / ').slice(0, 90)}${n(t, off) === x ? '' : ' → ' + n(t, off)}`);
+ver(niegaElPopurri('El Box Popurrí Navideño se agotó 🙈', off, '2026-12-30') === null, 'decir que el Popurrí se agotó está bien');
+console.log('\n' + fraseDeAgotado('Box Popurrí Navideño', off) + '\n\n' + preguntaPopurri(off));
 
 const [arch, prods] = process.argv.slice(2);
 if (arch && prods) {

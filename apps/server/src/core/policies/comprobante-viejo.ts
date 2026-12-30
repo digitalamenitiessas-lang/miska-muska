@@ -13,6 +13,7 @@
   Las tortas y los desayunos apagados no cuentan: se producen para la fecha.
 */
 import { localToday } from '../store/db.js';
+import { seAgoto } from './rules.js';
 import type { Order, Product } from '../types/domain.js';
 
 const plano = (s: string): string =>
@@ -26,6 +27,8 @@ export interface PedidoViejo {
   total: number;
   /** Lo del pedido que hoy está apagado. */
   faltan: string[];
+  /** No es un pedido de otro día: se agotó antes de que pagara. */
+  agotado?: boolean;
 }
 
 /** El último pedido de la charla, si es de otro día, se canceló sin pagar y algo ya no está. */
@@ -48,6 +51,19 @@ export function pedidoViejoSinStock(
   return { numero: ultimo.number, total: ultimo.total, faltan: [...new Set(faltan)] };
 }
 
+/**
+ * Pagó un box que se agotó mientras transfería (Rocío, 30/12): el pedido quedó en
+ * borrador y el bot le dijo "quedó encargado". Lo ve el local.
+ */
+export function pagoAlgoAgotado(pedidos: Order[], products: Product[]): PedidoViejo | null {
+  const ultimo = [...pedidos].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  if (!ultimo || !['borrador', 'cancelado'].includes(ultimo.status) || ultimo.paid > 0) return null;
+  const faltan = products
+    .filter((p) => seAgoto(p) && ultimo.items.some((i) => i.productId === p.id))
+    .map((p) => p.name);
+  return faltan.length ? { numero: ultimo.number, total: ultimo.total, faltan, agotado: true } : null;
+}
+
 const CONFIRMA =
   /\b(quedo|queda|esta|ya esta)\b[^.!?\n]{0,30}\b(encargad|anotad|reservad|confirmad|tomad|cargad|agendad)[oa]s?\b|\b(ya )?(nos ponemos a|empezamos a|estamos) (armar|armando|preparar|preparando)\b|\bte esperamos\b|\b(lo|la|los|las) (retiras|podes retirar|podes pasar a retirar|pasas a (?:buscar|retirar))\b/;
 
@@ -56,11 +72,17 @@ export function daElPedidoPorHecho(texto: string): boolean {
   return CONFIRMA.test(plano(texto));
 }
 
-export const RESPUESTA_PEDIDO_VIEJO =
-  'Recibido, gracias! Como tu pedido es de hace unos días, ahora chequeo que esté todo y te ' +
-  'confirmo en un ratito 🙏🏻';
+export const respuestaPedidoViejo = (v: PedidoViejo): string =>
+  v.agotado
+    ? 'Recibido, gracias! Ahora chequeo que esté todo y te confirmo en un ratito 🙏🏻'
+    : 'Recibido, gracias! Como tu pedido es de hace unos días, ahora chequeo que esté todo y te ' +
+      'confirmo en un ratito 🙏🏻';
 
 export const motivoPedidoViejo = (v: PedidoViejo): string =>
+  v.agotado
+    ? `[comprobante] URGENTE: mandó el comprobante del pedido #${v.numero} ($${v.total.toLocaleString('es-AR')}) y ` +
+      `${v.faltan.join(', ')} está agotado. El bot NO se lo confirmó: ofrecele otra cosa o devolvele la plata.`
+    :
   `[comprobante] Mandó el comprobante del pedido #${v.numero} ($${v.total.toLocaleString('es-AR')}), ` +
   `que es de otro día y figura cancelado. Hoy está apagado: ${v.faltan.join(', ')}. ` +
   'El bot NO se lo confirmó: decile si se puede hacer o qué le ofrecés, y cargá el pedido.';

@@ -62,11 +62,13 @@ import {
   RESPUESTA_SIN_CONSULTA,
 } from '../policies/consultas.js';
 import { sacarMalasPalabras } from '../policies/groserias.js';
+import { agotadosQueNombra } from '../policies/box-popurri.js';
 import {
   daElPedidoPorHecho,
   motivoPedidoViejo,
   pedidoViejoSinStock,
-  RESPUESTA_PEDIDO_VIEJO,
+  pagoAlgoAgotado,
+  respuestaPedidoViejo,
   type PedidoViejo,
 } from '../policies/comprobante-viejo.js';
 import { motivoDeLaPromesa, prometeConsultar } from '../policies/promesas.js';
@@ -557,7 +559,7 @@ export class Pipeline {
       this.#repos.orders.list({ conversationId, limit: 5 }),
       this.#repos.products.list(),
     ]);
-    return pedidoViejoSinStock(pedidos, products);
+    return pagoAlgoAgotado(pedidos, products) ?? pedidoViejoSinStock(pedidos, products);
   }
 
   async #avisarSiEsComprobante(
@@ -628,7 +630,8 @@ export class Pipeline {
         ventaSinFila = false;
       }
       // Pagó algo de otro día que ya no hay: el cartel lo dice. Ver comprobante-viejo.ts.
-      const viejo = ventaSinFila ? await this.#pedidoViejo(conversation.id) : null;
+      const viejo =
+        ventaSinFila || pedidoSinCobrar ? await this.#pedidoViejo(conversation.id) : null;
 
       /*
         EL AVISO DICE CÓMO SALE EL PEDIDO.
@@ -1385,16 +1388,18 @@ export class Pipeline {
       ),
     );
     if (
-      !openOrders.some((o) => o.status !== 'cancelado') &&
+      !openOrders.some((o) => o.status !== 'cancelado' && (o.status !== 'borrador' || o.paid > 0)) &&
       elComprobanteEntroRecien(history) &&
       llegoComprobante(history, [settings.transferAlias, settings.transferAliasCursos]) &&
       !desdeElComprobante.some((m) => m.direction === 'out' && m.author === 'human') &&
-      turn.bubbles.some((b) => daElPedidoPorHecho(b))
+      turn.bubbles.length > 0 &&
+      (daElPedidoPorHecho(turn.bubbles.join('\n')) ||
+        agotadosQueNombra(turn.bubbles.join('\n'), products).length > 0)
     ) {
       const viejo = await this.#pedidoViejo(conversationId);
       if (viejo) {
-        log('warn', `PAGÓ UN PEDIDO VIEJO SIN STOCK (${conversationId}): #${viejo.numero}, no se confirma.`);
-        turn.bubbles = [RESPUESTA_PEDIDO_VIEJO];
+        log('warn', `PAGÓ ALGO QUE YA NO HAY (${conversationId}): #${viejo.numero}, no se confirma.`);
+        turn.bubbles = [respuestaPedidoViejo(viejo)];
         pagoViejo = true;
         await repos.conversations.setAttention(conversationId, true, motivoPedidoViejo(viejo));
         const marcada = await repos.conversations.get(conversationId);

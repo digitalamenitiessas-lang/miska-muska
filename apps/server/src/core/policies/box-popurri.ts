@@ -69,10 +69,6 @@ export function muestraLosDosPopurri(texto: string): boolean {
 
 const NIEGA = /agotad|se agoto|\bya no\b|\bno (?:nos |te )?(?:hay|queda|quedan|quedo|tenemos)\b|sin stock/;
 
-/** "Hoy no queda, pero lo podés encargar" lo sigue vendiendo. Con otro box al lado, habla del otro. */
-const LO_ENCARGA = /\bencarg(?![^\n]*(?:popurr|degustaci))/;
-
-const esPapaNoel = (t: string) => /\bbox (?:de )?papa noel\b/.test(t);
 /** El box, no el saludo ("felices fiestas!") ni la caja en la que viene el Popurrí. */
 const esFelicesFiestas = (crudo: string) => {
   const t = crudo.replace(/caja (?:roja )?(?:de )?["“]?felices fiestas/g, '');
@@ -81,24 +77,38 @@ const esFelicesFiestas = (crudo: string) => {
     /felices fiestas["”]?(?:[^\n]{0,25}\$|,? (?:o |y )?(?:el )?(?:box )?(?:popurr|degustaci))/.test(t)
   );
 };
+/** Cómo se nombra cada box navideño. */
+const NOMBRA: Array<[RegExp, (t: string) => boolean]> = [
+  [/popurri navide/, (t) => new RegExp(`${POPURRI.source}[a-z]*,? (?:de )?navide`).test(t)],
+  [/papa noel/, (t) => /\bbox (?:de )?papa noel\b/.test(t)],
+  [/felices fiestas/, esFelicesFiestas],
+  [/degustacion/, (t) => /\bdegustaci/.test(t)],
+  [/box (?:de )?cookies/, (t) => /\bbox (?:de )?cookies\b/.test(t)],
+];
 
 /**
  * Los box agotados que el mensaje nombra sin decir que no hay. Lo nombra en una
- * lista, lo ofrece, le pone hora de retiro: todo eso es venderlo.
+ * lista, lo ofrece, le pone hora de retiro: todo eso es venderlo. También
+ * "hoy no nos queda, pero lo podés encargar".
  */
 export function agotadosQueNombra(texto: string, products: Product[]): Product[] {
-  const partes = plano(texto).split(/\n+|(?<=[.!?])\s+/);
-  const diceQueNo = (t: string) => /agot/.test(t) || (NIEGA.test(t) && !LO_ENCARGA.test(t));
+  // "Se agotó el Felices Fiestas, pero podés encargar el Popurrí": son dos cosas distintas.
+  const partes = plano(texto).split(/\n+|(?<=[.!?])\s+|,?\s*\b(?=pero\b|aunque\b)/).filter((t) => t.trim());
   return products.filter((p) => {
     if (!seAgoto(p)) return false;
-    const lo = esPopurri(p)
-      ? (t: string) => POPURRI.test(t) && /navide/.test(t)
-      : /papa noel/.test(plano(p.name))
-        ? esPapaNoel
-        : esFelicesFiestas;
-    return (
-      partes.some(lo) && !partes.some((t, i) => (lo(t) || lo(partes[i - 1] ?? '')) && diceQueNo(t))
-    );
+    const lo = NOMBRA.find(([re]) => re.test(plano(p.name)))?.[1];
+    if (!lo) return false;
+    const nombraOtro = (t: string) => NOMBRA.some(([, es]) => es !== lo && es(t));
+    const menciones = partes.flatMap((t, i) => (lo(t) ? [i] : []));
+    if (!menciones.length) return false;
+    const niega = menciones.some((i) => {
+      const sigue = partes[i + 1] ?? '';
+      const loEncarga = [partes[i]!, sigue].some((t) => /\bencarg/.test(t) && (lo(t) || !nombraOtro(t)));
+      if (/agot/.test(partes[i]!)) return true;
+      if (NIEGA.test(partes[i]!)) return !loEncarga;
+      return /agot/.test(sigue) && !nombraOtro(sigue);
+    });
+    return !niega;
   });
 }
 
@@ -123,7 +133,7 @@ const TRAE: Array<[RegExp, string]> = [
 /** Lo que se contesta cuando piden un box agotado: que no hay más, y qué hay en su lugar. */
 export function fraseDeAgotado(cual: string, products: Product[]): string {
   const otros = reemplazosDeAgotado(products);
-  if (!otros.length) return `El ${cual} se agotó 🙈`;
+  if (!otros.length) return `El ${cual} se agotó 🙈 Te cuento qué otras cosas tenemos?`;
   const lineas = otros.map((p) => {
     const trae = TRAE.find(([re]) => re.test(plano(p.name)))?.[1];
     return `🎄 ${p.name} ($${p.price.toLocaleString('es-AR')})${trae ? `: ${trae}` : ''}`;
@@ -148,6 +158,12 @@ export function preguntaPopurri(products: Product[]): string | null {
   const desayuno = suyos.find((p) => !/navide/.test(plano(p.name)));
   if (!navideno || !desayuno) return null;
   const precio = (p: Product) => `$${p.price.toLocaleString('es-AR')}`;
+  if (seAgoto(navideno)) {
+    return (
+      `El Box Popurrí Navideño se agotó 🙈 El que tenemos es el Box Popurrí de desayuno (${precio(desayuno)}): ` +
+      'budín, cookie, brownie, sandwich, cuadrado de coco, conito y alfajor ☕ Te sirve ese?'
+    );
+  }
   return (
     'Tenemos dos Box Popurrí 😊 Cuál querés?\n\n' +
     `🎄 Box Popurrí Navideño (${precio(navideno)}): 2 mini pan dulces (Nutella y Kinder) + 2 ` +

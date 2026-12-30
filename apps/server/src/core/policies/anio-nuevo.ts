@@ -13,6 +13,7 @@
   agotó", "lo retirás el 23"), así que no alcanza con cambiar el conocimiento:
   el mensaje se mira antes de salir.
 */
+import { seAgoto } from './rules.js';
 import type { Product } from '../types/domain.js';
 
 export const RETIRO_ANIO_NUEVO = '2026-12-30';
@@ -93,7 +94,8 @@ const NO_HAY =
 /** Dice que el Popurrí Navideño se agotó, cuando se puede encargar. "Hoy no queda" está bien si ofrece otro día. */
 export function niegaElPopurri(texto: string, products: Product[], hoy: string): string | null {
   if (!rigeAnioNuevo(hoy)) return null;
-  if (!products.some((p) => POPURRI_NAVIDENO.test(plano(p.name)))) return null;
+  // Apagado en el panel se agotó de verdad (Sofi, 30/12): decirlo está bien.
+  if (!products.some((p) => POPURRI_NAVIDENO.test(plano(p.name)) && !seAgoto(p))) return null;
   const todas = oraciones(texto);
   for (const o of todas) {
     const t = plano(o);

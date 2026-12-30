@@ -30,8 +30,8 @@ const nombres = (textos: string[], history: StoredMessage[] = [], extra = {}) =>
   );
 
 console.log('\n  Casos armados\n');
-// Con el Felices Fiestas en stock: desde el 30/12 está agotado y su foto no sale.
-for (const p of products) if (/^box felices fiestas/i.test(p.name)) p.availableToday = true;
+// Con los box en stock: apagados están agotados y su foto no sale (30/12).
+for (const p of products) if (/^box (felices fiestas|popurrí navide)/i.test(p.name)) p.availableToday = true;
 const precio = 'El Box Felices Fiestas sale $45.000 🎄 Trae 3 mini pan dulces rellenos…';
 chequear(nombres([precio]).join() === 'Box Felices Fiestas', 'el caso de la publicidad: precio sin foto → va la foto');
 chequear(

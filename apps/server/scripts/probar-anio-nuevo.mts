@@ -8,7 +8,7 @@ import { mensajeConHorarioMal23 } from '../src/core/policies/retiro-navidad.ts';
 import { seAgoto, seEncargaProducto } from '../src/core/policies/rules.ts';
 const N = 'Navidad y Año Nuevo';
 const p = (name: string, price: number, availableToday: boolean, category = N) => ({ id: name, name, price, availableToday, category, imageUrl: /pan dulce|budín/i.test(name) ? 'flyer' : name }) as never;
-const cat = [p('Box Popurrí Navideño', 30000, false), p('Box popurrí desayuno', 36000, true, 'desayunos'), p('Box Felices Fiestas', 45000, true), p('Box Degustación', 48000, true), p('Box Papá Noel 🚫🛵', 25000, false), p('Pan dulce Kinder 1/2 kg', 35000, false), p('Budín relleno de dulce de leche', 20000, false)];
+const cat = [p('Box Popurrí Navideño', 30000, true), p('Box popurrí desayuno', 36000, true, 'desayunos'), p('Box Felices Fiestas', 45000, true), p('Box Degustación', 48000, true), p('Box Papá Noel 🚫🛵', 25000, false), p('Pan dulce Kinder 1/2 kg', 35000, false), p('Budín relleno de dulce de leche', 20000, false)];
 let mal = 0;
 const es = (t: string, a: unknown, b: unknown) => { const ok = JSON.stringify(a) === JSON.stringify(b); if (!ok) mal++; console.log(ok ? 'ok ' : 'MAL', t, ok ? '' : JSON.stringify(a)); };
 const H = '2026-12-26';
