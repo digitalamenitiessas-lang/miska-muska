@@ -138,7 +138,7 @@ function panDulcesYBudines(products: Product[]): string | null {
   const que = [
     hay.some((p) => esPanDulce(p)) ? 'Pan dulces rellenos' : '',
     hay.some((p) => !esPanDulce(p)) ? 'Budines rellenos' : '',
-  ].filter(Boolean).join(' y ').replace(' y Budines', ' y budines');
+  ].filter(Boolean).join(' y ').replace('dulces rellenos y Budines', 'dulces y budines');
   return `🍞 ${que}, desde $${Math.min(...hay.map((p) => p.price)).toLocaleString('es-AR')}`;
 }
 
@@ -168,6 +168,35 @@ export function fraseDeAgotado(cual: string, products: Product[]): string {
   });
   if (sueltos) lineas.push(sueltos);
   return `El ${cual} se agotó 🙈 pero te puedo ofrecer:\n\n${lineas.join('\n')}\n\nTe gusta? Para qué día lo querés?`;
+}
+
+/*
+  "CUANDO LA GENTE PREGUNTE POR ESO, QUE INSINÚE COMPRAR EL DEGUSTACIÓN, QUE SÍ NOS
+  QUEDA, O LOS PAN DULCES Y BUDINES" (Agus, 30/12). A tres clientas les dijo que el
+  Felices Fiestas se agotó y no nombró los pan dulces; a una, tampoco el Degustación.
+*/
+export function sugerirAlternativas(texto: string, antes: string[], products: Product[]): string | null {
+  const t = plano(texto);
+  const dichoAgotado = t
+    .split(/\n+|(?<=[.!?])\s+/)
+    .some((o) => /agot|\bno (?:nos )?qued|\bya no hay\b/.test(o) && NOMBRA.some(([re, es]) => es(o) && products.some((p) => re.test(plano(p.name)) && seAgoto(p))));
+  // Si ya le está cobrando o tomando otra cosa, no se le vuelve a ofrecer.
+  if (!dichoAgotado || /\balias\b|\btotal\b|\bcomprobante\b/.test(t)) return null;
+  const previo = plano(antes.join('\n'));
+  const dice = (re: RegExp) => re.test(t) || re.test(previo);
+  const box = products.find((p) => p.availableToday && /^box degustacion/.test(plano(p.name)));
+  const partes = [
+    box && !dice(/degustaci/) ? `el ${box.name} ($${box.price.toLocaleString('es-AR')}, 16 porciones de postres)` : '',
+  ];
+  // Los mini pan dulces y budines que trae el box no son una sugerencia.
+  const sueltos = panDulcesYBudines(products)?.replace(/^\S+ /, '');
+  const sinLoQueTrae = t.replace(/\b(?:\d+|mini) (?:mini )?(?:pan(?:es)? dulces?|budin(?:es)?)[^\n]*/g, '');
+  if (sueltos && !/\bpan(?:es)? dulces?\b|\bbudin/.test(sinLoQueTrae) && !/desde \$|pan(?:es)? dulces? (?:rellenos )?y budin|budines (?:rellenos )?y pan/.test(previo)) {
+    partes.push(sueltos[0]!.toLowerCase() + sueltos.slice(1));
+  }
+  const faltan = partes.filter(Boolean);
+  if (!faltan.length) return null;
+  return `🎄 También tenemos ${faltan.join(' y ')}.`;
 }
 
 /** ¿Ya lo tiene pagado o tomado por el local? A quien lo compró no se le dice que se agotó. */
@@ -200,4 +229,13 @@ export function preguntaPopurri(products: Product[]): string | null {
     `☕ Box Popurrí de desayuno (${precio(desayuno)}): budín, cookie, brownie, sandwich, cuadrado de ` +
     'coco, conito y alfajor'
   );
+}
+
+/** Agrega el renglón antes de la pregunta con la que cierra, si cierra con una. */
+export function ponerAntesDeLaPregunta(burbujas: string[], renglon: string): string[] {
+  const parrafos = (burbujas.at(-1) ?? '').split(/\n{2,}/);
+  // Solo si el último párrafo es la pregunta sola: "Tenemos el Degustación. Te interesa?" no se corta.
+  const cierra = parrafos.length > 1 && parrafos.at(-1)!.length < 90 && !/\$/.test(parrafos.at(-1)!) && /\?[^\p{L}\p{N}]*$/u.test(parrafos.at(-1)!);
+  parrafos.splice(cierra ? parrafos.length - 1 : parrafos.length, 0, renglon);
+  return [...burbujas.slice(0, -1), parrafos.filter(Boolean).join('\n\n')];
 }

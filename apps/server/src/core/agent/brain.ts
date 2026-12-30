@@ -91,7 +91,7 @@ import {
   rigeAnioNuevo,
 } from '../policies/anio-nuevo.js';
 import { elComprobanteEntroRecien } from '../policies/cookies.js';
-import { agotadosQueNombra, fraseDeAgotado, muestraLosDosPopurri, popurriSinDefinir, preguntaPopurri, yaLoCompro } from '../policies/box-popurri.js';
+import { agotadosQueNombra, fraseDeAgotado, muestraLosDosPopurri, ponerAntesDeLaPregunta, popurriSinDefinir, preguntaPopurri, sugerirAlternativas, yaLoCompro } from '../policies/box-popurri.js';
 import { corregirHoraEspecial, horaFueraDelEspecial, horarioEspecial } from '../policies/horario-especial.js';
 import { corregirDiaCerrado, diaCorto, ofreceDiaCerrado, proximoDiaAbierto } from '../policies/dias-cerrados.js';
 import {
@@ -892,6 +892,17 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       if (agotados.length) {
         log('warn', `OFRECE UN BOX AGOTADO OTRA VEZ, SALE LA FRASE DEL LOCAL (${toolContext.conversation.id}).`);
         turn.bubbles = [fraseDeAgotado(agotados[0]!.name, dailyContext.products)];
+      }
+      // "Que insinúe comprar el Degustación o los pan dulces y budines" (Agus, 30/12).
+      const desde = Date.now() - 12 * 3_600_000;
+      const sugerencia = sugerirAlternativas(
+        turn.bubbles.join('\n'),
+        history.filter((m) => m.direction === 'out' && Date.parse(m.createdAt) > desde).map((m) => m.text ?? ''),
+        dailyContext.products,
+      );
+      if (sugerencia) {
+        log('info', `BOX AGOTADO SIN ALTERNATIVAS, SE AGREGAN (${toolContext.conversation.id}).`);
+        turn.bubbles = ponerAntesDeLaPregunta(turn.bubbles, sugerencia);
       }
       /*
         PASÓ LA NAVIDAD (Agus, 26/12): el 23 y el 24 no se ofrecen más, para año
