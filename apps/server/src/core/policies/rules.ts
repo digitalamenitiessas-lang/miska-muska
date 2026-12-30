@@ -1113,12 +1113,14 @@ export const faltaLaFruta = (p: Pick<Product, 'name' | 'availableToday'>): boole
 
   El Popurrí Navideño también estuvo acá, del 24 al 26/12: Agus lo reabrió por
   encargo, "para el día que necesiten" (ver policies/anio-nuevo.ts).
+
+  El Felices Fiestas entró el 30/12 (Agus: "ya se agotó, no podemos vender más").
 */
 export const seAgoto = (
   p: Pick<Product, 'name' | 'availableToday'>,
 ): boolean =>
   !p.availableToday &&
-  /^box pap[aá] noel/i.test(p.name.trim());
+  /^box (?:pap[aá] noel|felices fiestas)/i.test(p.name.trim());
 
 /** true si ESTE producto se puede encargar para otro día. */
 export const seEncargaProducto = (

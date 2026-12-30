@@ -116,7 +116,7 @@ export function fotosDeBoxQueFaltan(input: FotosDeBoxInput): Product[] {
   if (pregunta && !hablaDeDesayunos) {
     const urls = new Set(input.urlsDelTurno ?? []);
     const elegidas = OPCIONES.map((re) => products.find((p) => re.test(nombreBuscable(p.name))))
-      .filter((p): p is Product => !!p?.imageUrl)
+      .filter((p): p is Product => !!p?.imageUrl && !seAgoto(p))
       .filter((p) => pregunta === 'todo' || /^pan dulce/.test(nombreBuscable(p.name)))
       .filter((p) => !urls.has(p.imageUrl!))
       .filter((p) => !yaSalieron.includes(/^pan dulce/i.test(p.name) ? 'pan dulce' : nombreBuscable(p.name)));

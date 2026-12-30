@@ -89,7 +89,7 @@ import {
   retiroMalDeAnioNuevo,
   rigeAnioNuevo,
 } from '../policies/anio-nuevo.js';
-import { fraseDeAgotado, muestraLosDosPopurri, nombraAlgoAgotado, popurriSinDefinir, preguntaPopurri } from '../policies/box-popurri.js';
+import { agotadosQueNombra, fraseDeAgotado, muestraLosDosPopurri, popurriSinDefinir, preguntaPopurri, yaLoCompro } from '../policies/box-popurri.js';
 import { corregirHoraEspecial, horaFueraDelEspecial, horarioEspecial } from '../policies/horario-especial.js';
 import { corregirDiaCerrado, diaCorto, ofreceDiaCerrado, proximoDiaAbierto } from '../policies/dias-cerrados.js';
 import {
@@ -856,32 +856,32 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
         turn.bubbles = [preguntaCualPopurri!];
       }
       /*
-        EL BOX PAPÁ NOEL SE AGOTÓ (Agus, 24/12). Si el mensaje lo nombra sin decir
-        que no hay, se rehace; si vuelve, sale la frase del local. A quien ya lo
-        tiene pedido no se le toca.
+        EL BOX PAPÁ NOEL SE AGOTÓ (Agus, 24/12) Y EL FELICES FIESTAS TAMBIÉN (30/12).
+        Si el mensaje lo nombra sin decir que no hay, se rehace; si vuelve, sale la
+        frase del local. A quien ya lo compró no se le toca. Ver policies/box-popurri.ts.
       */
-      const yaLoTiene = [...dailyContext.openOrders, toolContext.effects.createdOrder].some((o) =>
-        o?.items.some((i) => /pap[aá] noel/i.test(i.description)),
+      const comprados = [...dailyContext.openOrders, ...(dailyContext.ultimosPedidos ?? [])];
+      const agotados = agotadosQueNombra(turn.bubbles.join('\n'), dailyContext.products).filter(
+        (p) => !yaLoCompro(comprados, p, localToday()),
       );
-      const ofreceAgotado =
-        !yaLoTiene && nombraAlgoAgotado(turn.bubbles.join('\n'), dailyContext.products);
-      if (ofreceAgotado && !popurriAgotadoRehecho && round < MAX_TOOL_ROUNDS - 1) {
+      if (agotados.length && !popurriAgotadoRehecho && round < MAX_TOOL_ROUNDS - 1) {
         popurriAgotadoRehecho = true;
         log('warn', `OFRECE UN BOX AGOTADO, SE REHACE (${toolContext.conversation.id}).`);
         messages.push({ role: 'assistant', content: text });
         messages.push({
           role: 'user',
           content:
-            '[nota del sistema] Ese mensaje NO se mandó: nombraba el Box Papá Noel como si hubiera, y SE ' +
-            'AGOTÓ (ni para hoy ni para encargar). Sacalo de las opciones. Si la clienta lo pidió, usá este texto: ' +
-            `"${fraseDeAgotado('Box Papá Noel', dailyContext.products)}". Contestá también lo demás que haya preguntado. ` +
-            'Para el cliente es tu primer mensaje: no pidas disculpas ni menciones esta nota.',
+            `[nota del sistema] Ese mensaje NO se mandó: nombraba el ${agotados.map((p) => p.name).join(' y el ')} como si ` +
+            'hubiera, y SE AGOTÓ (ni para hoy ni para encargar, aunque antes en la charla se lo hayas ofrecido). ' +
+            'No pases el alias por ese box ni digas que se puede encargar. Sacalo de las opciones. Si la clienta lo ' +
+            `pidió, usá este texto: "${fraseDeAgotado(agotados[0]!.name, dailyContext.products)}". Contestá también lo ` +
+            'demás que haya preguntado. Para el cliente es tu primer mensaje: no menciones esta nota.',
         });
         continue;
       }
-      if (ofreceAgotado) {
+      if (agotados.length) {
         log('warn', `OFRECE UN BOX AGOTADO OTRA VEZ, SALE LA FRASE DEL LOCAL (${toolContext.conversation.id}).`);
-        turn.bubbles = [fraseDeAgotado('Box Papá Noel', dailyContext.products)];
+        turn.bubbles = [fraseDeAgotado(agotados[0]!.name, dailyContext.products)];
       }
       /*
         PASÓ LA NAVIDAD (Agus, 26/12): el 23 y el 24 no se ofrecen más, para año

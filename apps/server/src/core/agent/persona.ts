@@ -474,6 +474,8 @@ export interface DailyContextInput {
   outsideHours: boolean;
   /** Pedidos ya cargados en esta conversación. Sin esto el modelo es ciego a lo que escribió. */
   openOrders: Order[];
+  /** Los últimos pedidos de la charla, también los cerrados: para no decirle "se agotó" a quien ya compró. */
+  ultimosPedidos?: Order[];
   /** Consulta de modificación abierta o recién contestada, si hay. */
   pendingReview: PendingReview | null;
   /** Cursos abiertos, con sus turnos y los lugares que quedan. */

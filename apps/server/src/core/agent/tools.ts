@@ -92,7 +92,7 @@ export interface ToolDefinition {
 
 import { diaCorto, esDiaCerrado, proximoDiaAbierto } from '../policies/dias-cerrados.js';
 import { franjaEspecial, horarioEspecial } from '../policies/horario-especial.js';
-import { esPopurri, preguntaPopurri } from '../policies/box-popurri.js';
+import { esPopurri, preguntaPopurri, reemplazosDeAgotado } from '../policies/box-popurri.js';
 import { faltaLaFruta } from '../policies/rules.js';
 
 export interface ToolContext {
@@ -1368,7 +1368,7 @@ export async function executeTool(
             error:
               `No cargué el pedido: ${items.map((i) => productsById.get(i.productId ?? '')).filter((p) => p && seAgoto(p)).map((p) => p!.name).join(' y ')} ` +
               'SE AGOTÓ, no hay para hoy ni para otro día. No pases el alias. Decile con buena onda que ' +
-              'se agotó y que le ofrecés el Box Felices Fiestas, con su precio y su foto.',
+              `se agotó y ofrecele ${reemplazosDeAgotado([...productsById.values()]).map((p) => p.name).join(' o ')}, con precio y foto.`,
           };
         }
 
@@ -2528,8 +2528,8 @@ export async function executeTool(
             ok: false,
             error:
               `No se mandó: ${(item as Product).name} SE AGOTÓ y no se toma para ninguna fecha. No lo ` +
-              'nombres entre las opciones. Si la clienta lo pidió, decile que se agotó y que le ofrecés ' +
-              'el Box Felices Fiestas, y mandá la foto de ese.',
+              'nombres entre las opciones. Si la clienta lo pidió, decile que se agotó y ofrecele ' +
+              `${reemplazosDeAgotado(await repos.products.list()).map((p) => p.name).join(' o ')}, con su foto.`,
           };
         }
         const producto = item as { name: string; id: string; imageUrl: string | null };

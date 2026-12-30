@@ -13,7 +13,7 @@
 
   Dura lo que duran las fiestas: después, "box popurrí" vuelve a ser uno solo.
 */
-import type { Product } from '../types/domain.js';
+import type { Order, Product } from '../types/domain.js';
 import { seAgoto } from './rules.js';
 
 const HASTA = '2026-12-31';
@@ -69,32 +69,77 @@ export function muestraLosDosPopurri(texto: string): boolean {
 
 const NIEGA = /agotad|se agoto|\bya no\b|\bno (?:nos |te )?(?:hay|queda|quedan|quedo|tenemos)\b|sin stock/;
 
-/**
- * Con el Popurrí Navideño o el Papá Noel agotados, ¿el mensaje los nombra sin decir que no hay?
- * Lo nombra en una lista, lo ofrece, le pone hora de retiro: todo eso es venderlo.
- */
-export function nombraAlgoAgotado(texto: string, products: Product[]): boolean {
-  const agotados = products.filter((p) => seAgoto(p));
-  const partes = plano(texto).split(/\n+|(?<=[.!?])\s+/);
-  const sinDecirlo = (lo: (t: string) => boolean) =>
-    partes.some(lo) && !partes.some((t, i) => (lo(t) || lo(partes[i - 1] ?? '')) && NIEGA.test(t));
+/** "Hoy no queda, pero lo podés encargar" lo sigue vendiendo. Con otro box al lado, habla del otro. */
+const LO_ENCARGA = /\bencarg(?![^\n]*(?:popurr|degustaci))/;
+
+const esPapaNoel = (t: string) => /\bbox (?:de )?papa noel\b/.test(t);
+/** El box, no el saludo ("felices fiestas!") ni la caja en la que viene el Popurrí. */
+const esFelicesFiestas = (crudo: string) => {
+  const t = crudo.replace(/caja (?:roja )?(?:de )?["“]?felices fiestas/g, '');
   return (
-    (agotados.some(esPopurri) && sinDecirlo((t) => POPURRI.test(t) && /navide/.test(t))) ||
-    (agotados.some((p) => !esPopurri(p)) && sinDecirlo((t) => /\bbox (?:de )?papa noel\b/.test(t)))
+    /\b(?:box|combo|el|del|al|los|un) (?:de )?["“]?felices fiestas/.test(t) ||
+    /felices fiestas["”]?(?:[^\n]{0,25}\$|,? (?:o |y )?(?:el )?(?:box )?(?:popurr|degustaci))/.test(t)
   );
+};
+
+/**
+ * Los box agotados que el mensaje nombra sin decir que no hay. Lo nombra en una
+ * lista, lo ofrece, le pone hora de retiro: todo eso es venderlo.
+ */
+export function agotadosQueNombra(texto: string, products: Product[]): Product[] {
+  const partes = plano(texto).split(/\n+|(?<=[.!?])\s+/);
+  const diceQueNo = (t: string) => /agot/.test(t) || (NIEGA.test(t) && !LO_ENCARGA.test(t));
+  return products.filter((p) => {
+    if (!seAgoto(p)) return false;
+    const lo = esPopurri(p)
+      ? (t: string) => POPURRI.test(t) && /navide/.test(t)
+      : /papa noel/.test(plano(p.name))
+        ? esPapaNoel
+        : esFelicesFiestas;
+    return (
+      partes.some(lo) && !partes.some((t, i) => (lo(t) || lo(partes[i - 1] ?? '')) && diceQueNo(t))
+    );
+  });
 }
 
-/** Lo que se contesta cuando piden un box agotado: que no hay más, y el Felices Fiestas (Agus, 24/12). */
-export function fraseDeAgotado(cual: string, products: Product[]): string {
-  const ff = products.find((p) => /^box felices fiestas/.test(plano(p.name)));
-  if (!ff) return `El ${cual} se agotó 🙈`;
-  return (
-    `El ${cual} se agotó 🙈 pero te ofrezco el Box Felices Fiestas 🎄 ` +
-    `Sale $${ff.price.toLocaleString('es-AR')} y trae 3 mini pan dulces rellenos (Nutella, Kinder y ` +
-    'dulce de leche), 2 budines rellenos (dulce de leche y Nutella), 1 shot de frutos rojos, 1 alfajor ' +
-    'y 1 cookie de Mantecol. Para qué día lo querés?'
-  );
+/** Lo que se ofrece en lugar de un box agotado: el Felices Fiestas (Agus, 24/12) y, sin ese, los otros dos. */
+export function reemplazosDeAgotado(products: Product[]): Product[] {
+  const buscar = (re: RegExp) => products.find((p) => re.test(plano(p.name)) && !seAgoto(p));
+  const ff = buscar(/^box felices fiestas/);
+  if (ff) return [ff];
+  return [buscar(/^box popurri navide/), buscar(/^box degustacion/)].filter((p): p is Product => !!p);
 }
+
+const TRAE: Array<[RegExp, string]> = [
+  [
+    /felices fiestas/,
+    '3 mini pan dulces rellenos (Nutella, Kinder y dulce de leche), 2 budines rellenos (dulce de ' +
+      'leche y Nutella), 1 shot de frutos rojos, 1 alfajor y 1 cookie de Mantecol',
+  ],
+  [/popurri navide/, '2 mini pan dulces rellenos (Nutella y Kinder) y 2 budines rellenos (dulce de leche y Nutella)'],
+  [/degustacion/, '16 porciones de postres'],
+];
+
+/** Lo que se contesta cuando piden un box agotado: que no hay más, y qué hay en su lugar. */
+export function fraseDeAgotado(cual: string, products: Product[]): string {
+  const otros = reemplazosDeAgotado(products);
+  if (!otros.length) return `El ${cual} se agotó 🙈`;
+  const lineas = otros.map((p) => {
+    const trae = TRAE.find(([re]) => re.test(plano(p.name)))?.[1];
+    return `🎄 ${p.name} ($${p.price.toLocaleString('es-AR')})${trae ? `: ${trae}` : ''}`;
+  });
+  return `El ${cual} se agotó 🙈 pero te puedo ofrecer:\n\n${lineas.join('\n')}\n\nTe gusta? Para qué día lo querés?`;
+}
+
+/** ¿Ya lo tiene pagado o tomado por el local? A quien lo compró no se le dice que se agotó. */
+export const yaLoCompro = (pedidos: Order[], p: Product, hoy: string): boolean =>
+  pedidos.some(
+    (o) =>
+      o.status !== 'cancelado' &&
+      (o.paid > 0 || o.status !== 'borrador') &&
+      (!o.deliveryDate || o.deliveryDate >= hoy) &&
+      o.items.some((i) => i.productId === p.id || plano(i.description ?? '').includes(plano(p.name))),
+  );
 
 /** La pregunta, como la escribió el local, con los precios del catálogo. */
 export function preguntaPopurri(products: Product[]): string | null {

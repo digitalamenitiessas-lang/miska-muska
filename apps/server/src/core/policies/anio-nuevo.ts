@@ -97,7 +97,8 @@ export function niegaElPopurri(texto: string, products: Product[], hoy: string):
   const todas = oraciones(texto);
   for (const o of todas) {
     const t = plano(o);
-    if (!POPURRI_NAVIDENO.test(t) || !NO_HAY.test(t)) continue;
+    // "El Felices Fiestas se agotó, pero te ofrezco el Popurrí" (30/12): lo que no hay es el otro.
+    if (!t.split(/\b(?:pero|aunque)\b/).some((c) => POPURRI_NAVIDENO.test(c) && NO_HAY.test(c))) continue;
     if (/encarg|para (?:otro dia|manana|el (?:lunes|martes|miercoles|jueves|viernes|sabado))/.test(plano(texto)) && !/agot/.test(t)) {
       continue;
     }

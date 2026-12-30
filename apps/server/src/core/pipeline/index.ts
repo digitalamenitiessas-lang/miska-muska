@@ -1096,7 +1096,7 @@ export class Pipeline {
     const contact = await repos.contacts.get(conversation.contactId);
     if (!contact) return;
 
-    const [settings, history, products, quickReplies, activeCampaigns, openOrders, courses] =
+    const [settings, history, products, quickReplies, activeCampaigns, openOrders, courses, ultimosPedidos] =
       await Promise.all([
         repos.settings.read(),
         repos.messages.historyParaElModelo(conversationId, 40, 6),
@@ -1105,6 +1105,7 @@ export class Pipeline {
         repos.campaigns.listActive(),
         repos.orders.list({ conversationId, vigentes: true, limit: 5 }),
         repos.courses.list({ onlyActive: true }),
+        repos.orders.list({ conversationId, limit: 8 }),
       ]);
 
     /*
@@ -1156,6 +1157,7 @@ export class Pipeline {
         contact,
         outsideHours: isOutsideBusinessHours(settings),
         openOrders,
+        ultimosPedidos,
         pendingReview: conversation.pendingReview,
         courses,
       },
