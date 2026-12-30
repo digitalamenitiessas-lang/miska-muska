@@ -41,7 +41,7 @@ import { localToday } from '../store/db.js';
 import { esDeNavidad, ventaNocturnaNavidadActiva } from '../policies/venta-nocturna-navidad.js';
 import { esPanDulce, sinPanDulceHoy } from '../policies/pan-dulce.js';
 import { rigeAnioNuevo } from '../policies/anio-nuevo.js';
-import { esPopurriNavideno, popurriSinStockHoy } from '../policies/popurri-manana.js';
+import { MANANA_POPURRI } from '../policies/popurri-manana.js';
 import { avisoDiasCerrados } from '../policies/dias-cerrados.js';
 import { avisoHorarioEspecial } from '../policies/horario-especial.js';
 import { normalizeWriting } from '../policies/writing.js';
@@ -693,9 +693,9 @@ export function buildDailyContext(input: DailyContextInput): string {
       fecha deja a alguien esperando algo que nadie va a preparar.
     */
     const marca = (p: Product) =>
-      popurriSinStockHoy() && esPopurriNavideno(p)
-        ? ' [HOY ya no hay stock. SÍ se toma y se cobra directo para mañana jueves 24, retiro de 9 a 16 hs, ' +
-          'sin consultar con nadie. Decile las dos cosas juntas]'
+      p.soloManana
+        ? ` [HOY ya no hay stock, pero NO se agotó: SÍ se ofrece, se toma y se cobra directo para ${MANANA_POPURRI}, ` +
+          'sin consultar con nadie. Decile las dos cosas juntas. Aunque sea para año nuevo, es para mañana, no para hoy]'
         : seAgoto(p)
           ? ' [SE AGOTÓ, no hay más: no se ofrece, no se encarga para ninguna fecha y no se manda su foto. Quien ya lo tenía encargado lo retira igual]'
         : esPanDulce(p) && localToday() <= '2026-12-31'

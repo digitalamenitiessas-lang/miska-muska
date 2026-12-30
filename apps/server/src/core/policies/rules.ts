@@ -12,6 +12,7 @@
  * código, no solo en el prompt.
  */
 
+import { esPopurriNavideno, popurriSinStockHoy } from './popurri-manana.js';
 import { localDiaDeLaSemana, localHour, localMinutes, localToday } from '../store/db.js';
 import { diaCorto, esDiaCerrado, proximoDiaAbierto } from './dias-cerrados.js';
 import { horarioEspecial } from './horario-especial.js';
@@ -1120,9 +1121,12 @@ export const faltaLaFruta = (p: Pick<Product, 'name' | 'availableToday'>): boole
   "únicamente pan de 1/4 Kinder no hay", que era el único apagado).
 */
 export const seAgoto = (
-  p: Pick<Product, 'name' | 'availableToday'>,
+  p: Pick<Product, 'name' | 'availableToday' | 'soloManana'>,
 ): boolean =>
   !p.availableToday &&
+  // El 30/12 lo apagaron porque ese día no había, y se encarga para el 31. Ver popurri-manana.ts.
+  !p.soloManana &&
+  !(popurriSinStockHoy() && esPopurriNavideno(p)) &&
   /^box (?:pap[aá] noel|felices fiestas|popurr[ií] navide|degustaci|(?:de )?cookies)|^pan dulce/i.test(p.name.trim());
 
 /** true si ESTE producto se puede encargar para otro día. */

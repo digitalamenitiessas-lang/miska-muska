@@ -264,6 +264,14 @@ const ES_CUENTA = /\btotal\b|=|\b(?:son|serian|suman)\b|\b(?:[2-9]|\d\d|dos|tres
 const TRES_SABORES = /\b(?:tres|3|todos los|cada) sabor(?:es)?\b/;
 const pesos = (n: number): string => `$${n.toLocaleString('es-AR')}`;
 
+/** Dónde se nombra el sabor en el renglón; 0 si viene de un título de arriba. */
+const desdeElSabor = (l: string, sabor: RegExp): number => {
+  const dicho = SABORES.find(([d, s]) => s === sabor || d === sabor)?.[0];
+  // Letra por letra, para que las posiciones coincidan con las del texto original.
+  const t = [...l].map((c) => plano(c).padEnd(c.length, ' ').slice(0, c.length)).join('');
+  return Math.max(0, dicho ? t.search(dicho) : 0);
+};
+
 /** El texto con los precios de los pan dulces bien, o null si no había nada mal. */
 export function corregirPreciosPanDulce(texto: string, products: Pick<Product, 'name' | 'price'>[]): string | null {
   if (!/\bpan(?:es)? dulces?\b/.test(plano(texto))) return null;
@@ -291,7 +299,11 @@ export function corregirPreciosPanDulce(texto: string, products: Pick<Product, '
       break;
     }
     if (sabores.length === 1) {
-      return l.replace(TAMANIO_PRECIO, (m, t: string, medio: string, dijo: string) => {
+      // "El de 1/4 kg ($20.000) o el de dulce de leche en…": lo que va antes del sabor es de otro.
+      // El 30/12 esto le bajó el de Nutella a $18.000.
+      const desde = desdeElSabor(l, sabores[0]!);
+      return l.replace(TAMANIO_PRECIO, (m, t: string, medio: string, dijo: string, pos: number) => {
+        if (pos < desde) return m;
         const bien = precio(sabores[0]!, t);
         const n = Number(dijo.replace(/\D/g, ''));
         if (!bien || n === bien || !deOtro.has(n)) return m;
@@ -363,7 +375,9 @@ export function marcarPanDulceAgotado(texto: string, products: Product[]): strin
     const de = suyos.length === 1 ? suyos[0]! : suyos.length ? null : sabor;
     const a = de && agotados.filter((x) => x.sabor === de);
     if (!a || !a.length) return l;
-    let nueva = l;
+    const desde = suyos.length ? desdeElSabor(l, de!) : 0;
+    const antes = l.slice(0, desde);
+    let nueva = l.slice(desde);
     for (const { t: n } of a) {
       if (tams.includes(n)) {
         nueva = nueva.replace(
@@ -374,6 +388,7 @@ export function marcarPanDulceAgotado(texto: string, products: Product[]): strin
         nueva = nueva.replace(PRECIO, 'agotado');
       }
     }
+    nueva = antes + nueva;
     if (nueva !== l) cambio = true;
     return nueva;
   });

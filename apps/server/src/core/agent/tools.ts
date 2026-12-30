@@ -61,7 +61,9 @@ import {
 } from '../policies/venta-nocturna-navidad.js';
 import {
   DESDE_24_POPURRI,
+  DIA_CON_POPURRI,
   DIA_SIN_POPURRI,
+  MANANA_POPURRI,
   FRANJA_24_POPURRI,
   autorizadoParaManana,
   conStockDelDia,
@@ -575,7 +577,9 @@ const productView = (p: Product) => ({
   // Solo si la hay: la URL no le sirve al modelo (no la puede mandar como texto)
   // y ocuparía tokens en cada búsqueda.
   tiene_foto: Boolean(p.imageUrl),
-  nota: seAgoto(p)
+  nota: p.soloManana
+    ? `Hoy no hay stock, pero SÍ se encarga y se cobra directo para ${MANANA_POPURRI}.`
+    : seAgoto(p)
     ? 'SE AGOTÓ: no se ofrece ni se encarga para ninguna fecha, y no se manda su foto.'
     : faltaLaFruta(p)
     ? 'No hay frutillas por temporada: no se ofrece ni se encarga para ninguna fecha.'
@@ -1199,7 +1203,10 @@ export async function executeTool(
           !ctx.forzado &&
           ctx.paraAnioNuevo &&
           (draft.deliveryDate === '2026-12-31' || draft.deliveryDate === '2027-01-01') &&
-          items.some((i) => esDeNavidad(productsById.get(i.productId ?? '')))
+          items.some((i) => esDeNavidad(productsById.get(i.productId ?? ''))) &&
+          // El 30 el Popurrí se encarga para el 31 (Agus, 30/12): mandarlo a hoy es mandarlo a que no haya.
+          !(popurriSinStockHoy() && draft.deliveryDate === DIA_CON_POPURRI &&
+            items.some((i) => esPopurriNavideno(productsById.get(i.productId ?? ''))))
         ) {
           log('warn', `AÑO NUEVO PARA EL ${draft.deliveryDate}, NO SE CARGA (${ctx.conversation.id})`);
           return {
@@ -1329,9 +1336,9 @@ export async function executeTool(
             ok: false,
             error:
               'No cargué el pedido: del Box Popurrí Navideño HOY ya no hay stock. No pases el alias ' +
-              'para hoy. Decile que hoy no queda, pero que se lo tomás para mañana jueves 24, con ' +
-              'retiro de 9 a 16 hs, y preguntale si le sirve. Si dice que sí, cargalo con fecha ' +
-              '2026-12-24 y cobralo como siempre, sin consultar a nadie.',
+              `para hoy. Decile que hoy no queda, pero que se lo tomás para ${MANANA_POPURRI}, ` +
+              `y preguntale si le sirve. Si dice que sí, cargalo con fecha ${DIA_CON_POPURRI} ` +
+              'y cobralo como siempre, sin consultar a nadie.',
           };
         }
 

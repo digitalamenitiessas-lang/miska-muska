@@ -32,11 +32,14 @@ import { malasPalabras, sacarMalasPalabras } from '../policies/groserias.js';
 import { aclararQueVaConCookie, corregirPoteSolo, ofreceElPoteSolo } from '../policies/pote-con-cookie.js';
 import { corregirTotal } from '../policies/totales.js';
 import { corregirPreciosMal, preciosMalEnLista } from '../policies/precios.js';
+import { preciosSueltosMal } from '../policies/precio-suelto.js';
+import { corregirTortasDeHoy, estadoDeTortas, ofreceTortasDeHoy } from '../policies/tortas-de-hoy.js';
 import { corregirPreciosDeGrupo, preciosDeGrupoMal } from '../policies/precios-por-grupo.js';
 import { corregirPreciosDeTamano, preciosDeTamanoMal } from '../policies/precios-por-tamano.js';
 import { niegaLoQueHay } from '../policies/niega-lo-que-hay.js';
 import {
   DESDE_24_POPURRI,
+  MANANA_POPURRI,
   conFranjaDelPopurri,
   conStockDelDia,
   esPopurriNavideno,
@@ -451,6 +454,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
   /** El mensaje con un precio mal se rehace una sola vez; ver más abajo. */
   let precioRehecho = false;
   let apagadoRehecho = false;
+    let tortasHoyRehecho = false;
   let horario23Rehecho = false;
   let degustacionRehecho = false;
   let acordadoRehecho = false;
@@ -702,6 +706,9 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
         `corregirTotal`, justo abajo, rehace la suma.
       */
       const preciosMal = preciosMalEnLista(turn.bubbles.join('\n'), dailyContext.products);
+      for (const s of preciosSueltosMal(turn.bubbles.join('\n'), dailyContext.products)) {
+        if (!preciosMal.some((m) => m.producto === s.producto)) preciosMal.push(s);
+      }
       // Los dos tamaños en el mismo renglón (29/12). Ver policies/precios-por-tamano.ts.
       const deTamano = preciosDeTamanoMal(turn.bubbles.join('\n'), dailyContext.products);
       // Varios sabores con un solo precio (30/12). Ver policies/precios-por-grupo.ts.
@@ -737,6 +744,25 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
         con las tres tabletas apagadas. Se rehace una vez; si vuelve, se sacan
         esos renglones y se dice que hoy no hay.
       */
+      // Las tortas enteras son por encargo: "hoy tenemos" con todas apagadas no sale.
+      const tortasHoy = ofreceTortasDeHoy(turn.bubbles.join('\n'), dailyContext.products);
+      if (tortasHoy && !tortasHoyRehecho && round < MAX_TOOL_ROUNDS - 1) {
+        tortasHoyRehecho = true;
+        log('warn', `OFRECE TORTAS PARA HOY Y NO HAY, SE REHACE (${toolContext.conversation.id}).`);
+        messages.push({ role: 'assistant', content: text });
+        messages.push({
+          role: 'user',
+          content:
+            `[nota del sistema] Ese mensaje NO se mandó por esta parte: "${tortasHoy.slice(0, 160)}". ` +
+            `${estadoDeTortas(dailyContext.products)} Escribilo de nuevo con eso: ofrecé las tortas por encargo, ` +
+            'no para hoy. Para el cliente es tu primer mensaje: no pidas disculpas ni menciones esta nota.',
+        });
+        continue;
+      }
+      if (tortasHoy) {
+        log('warn', `OFRECE TORTAS PARA HOY OTRA VEZ, SE CORRIGE (${toolContext.conversation.id}).`);
+        turn.bubbles = turn.bubbles.map((b) => corregirTortasDeHoy(b, dailyContext.products));
+      }
       const apagados = ofreceApagados(turn.bubbles.join('\n'), dailyContext.products);
       if (apagados.length && !apagadoRehecho && round < MAX_TOOL_ROUNDS - 1) {
         apagadoRehecho = true;
@@ -912,7 +938,11 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       */
       const textoFiestas = turn.bubbles.join('\n');
       const fechaPasada = ofreceFechaPasada(textoFiestas, localToday());
-      const mal31 = retiroMalDeAnioNuevo(textoFiestas, localToday());
+      const mal31 =
+        dailyContext.products.some((p) => p.soloManana) &&
+        hablaSoloDelPopurri(textoFiestas, history.slice(-10).map((m) => m.text ?? ''))
+          ? null
+          : retiroMalDeAnioNuevo(textoFiestas, localToday());
       const sinPopurri = niegaElPopurri(textoFiestas, dailyContext.products, localToday());
       const fiestasMal = fechaPasada ?? mal31 ?? sinPopurri;
       if (fiestasMal && !anioNuevoRehecho && round < MAX_TOOL_ROUNDS - 1) {
@@ -1219,7 +1249,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
             ),
           ),
       );
-      const popurriHoy = popurriDeHoy ? null : ofrecePopurriHoy(textoDelTurno, anteriores, hoy23);
+      const popurriHoy = popurriDeHoy || !dailyContext.products.some((p) => p.soloManana) ? null : ofrecePopurriHoy(textoDelTurno, anteriores, hoy23);
       if (popurriHoy && !popurriHoyRehecho && round < MAX_TOOL_ROUNDS - 1) {
         popurriHoyRehecho = true;
         log('warn', `POPURRÍ NAVIDEÑO PARA HOY SIN STOCK ("${popurriHoy.slice(0, 80)}"), SE REHACE (${toolContext.conversation.id}).`);
@@ -1228,7 +1258,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
           role: 'user',
           content:
             `[nota del sistema] Ese mensaje NO se mandó: ofrecía el Box Popurrí Navideño para hoy ("${popurriHoy.slice(0, 120)}"). ` +
-            'De ese box hoy ya no hay stock, pero sí lo tomás para mañana jueves 24, con retiro de 9 a 16 hs, ' +
+            `De ese box hoy ya no hay stock, pero sí lo tomás para ${MANANA_POPURRI}, ` +
             'y se cobra como siempre, sin consultar a nadie. Escribilo de nuevo diciendo las dos cosas. Los ' +
             'otros box que figuran disponibles hoy se pueden ofrecer para hoy. Para el cliente es tu primer ' +
             'mensaje: no pidas disculpas ni menciones esta nota.',

@@ -171,6 +171,8 @@ export interface Product {
   price: number;
   /** Disponible hoy. El bot solo ofrece lo que está en true. */
   availableToday: boolean;
+  /** Hoy no hay, pero se encarga para mañana. Lo pone `conStockDelDia`, no está en la base. */
+  soloManana?: boolean;
   /** Producto de edición limitada: el bot debe invitar a consultar sabores. */
   limitedEdition: boolean;
   /** true si NO se puede enviar a domicilio (tortas: solo retiro o Uber). */

@@ -79,6 +79,8 @@ export function ofreceFechaPasada(texto: string, hoy: string): string | null {
 /** La oración que, para año nuevo, manda a retirar el 31 (o el 1) en vez del 30. */
 export function retiroMalDeAnioNuevo(texto: string, hoy: string): string | null {
   if (!rigeAnioNuevo(hoy)) return null;
+  // Desde el 30 el Popurrí se encarga para el 31 (Agus, 30/12): ver popurri-manana.ts.
+  if (hoy >= RETIRO_ANIO_NUEVO && /popurr/.test(plano(texto))) return null;
   for (const o of oraciones(texto)) {
     const t = plano(o).replace(SALUDO, '');
     if (!ANIO_NUEVO.test(t) || /\b30\b/.test(t)) continue;

@@ -11,13 +11,22 @@
     - para el 24 se toma y se cobra directo, con retiro de 9 a 16. Los otros box
       siguen de 11 a 16 (Agus, 21/12).
   Se apaga solo al cambiar el día.
+
+  EL 30/12 SE REPITE (Agus, audio de las 17:34): "acabamos de agregar stock del box
+  popurrí, pero va a estar para mañana; hoy no hay, pero que se lo pueda encargar
+  para mañana". Retiro del 31: 11 a 16, como todo lo encargado. Lo
+  apagaron en el panel a las 17:46 por eso mismo, así que ese día apagado NO es
+  agotado (`seAgoto`). Desde el 31 vuelve a mandar el panel.
 */
 import type { Product } from '../types/domain.js';
 import { localToday } from '../store/db.js';
 import { primeraHora } from './rules.js';
 
-export const DIA_SIN_POPURRI = '2026-12-23';
-export const DIA_CON_POPURRI = '2026-12-24';
+export const DIA_SIN_POPURRI = '2026-12-30';
+export const DIA_CON_POPURRI = '2026-12-31';
+/** Cómo se le dice a la clienta. */
+export const MANANA_POPURRI = 'mañana jueves 31, con retiro de 11 a 16 hs';
+const DESDE_MANANA = 11;
 export const FRANJA_24_POPURRI = '09:00 a 16:00';
 export const DESDE_24_POPURRI = 9;
 
@@ -44,7 +53,7 @@ export const popurriSinStockHoy = (hoy: string = localToday()): boolean => hoy =
 export function conStockDelDia<T extends Product>(products: T[], hoy: string = localToday()): T[] {
   if (!popurriSinStockHoy(hoy)) return products;
   return products.map((p) =>
-    esPopurriNavideno(p) && p.availableToday ? { ...p, availableToday: false } : p,
+    esPopurriNavideno(p) ? { ...p, availableToday: false, soloManana: true } : p,
   );
 }
 
@@ -65,13 +74,13 @@ export const autorizadoParaManana = (
 ): boolean => {
   if (fecha !== DIA_CON_POPURRI) return false;
   const desde = primeraHora(hora);
-  return desde === null || desde >= DESDE_24_POPURRI * 60;
+  return desde === null || desde >= DESDE_MANANA * 60;
 };
 
-const HOY = /\bhoy\b|\bmiercoles 23\b|\b23 de diciembre\b|\b23\/12\b/;
+const HOY = /\bhoy\b|\bmiercoles 30\b|\b30 de diciembre\b|\b30\/12\b|\bel 30\b/;
 const NIEGA =
   /\bno (?:nos |te |lo |la |los |las )?(?:tenemos|hay|queda|quedan|quedo|quedaron|contamos|tengo|esta|puedo|podemos|podes|llegamos)\b|\bya no\b|sin stock|agotad|se (?:nos )?(?:termino|terminaron|acabo|acabaron)/;
-const MANANA = /\b(?:para|es|retiras?|retirarlo|retirar|buscas?|pasas?|pasar) (?:para )?manana\b|\bmanana\b|\b24\b/;
+const MANANA = /\b(?:para|es|retiras?|retirarlo|retirar|buscas?|pasas?|pasar) (?:para )?manana\b|\bmanana\b|\b31\b/;
 
 const oraciones = (t: string): string[] => t.split(/\n+|(?<=[.!?])\s+/).filter((o) => o.trim());
 
@@ -106,7 +115,7 @@ export function ofrecePopurriHoy(
 
 export const RESPUESTA_POPURRI_MANANA =
   'Del Box Popurrí Navideño hoy ya no nos queda stock 🙈 pero te lo puedo tomar para mañana, ' +
-  'jueves 24: lo retirás de 9 a 16 hs. Te sirve? 🎄';
+  'jueves 31: lo retirás de 11 a 16 hs. Te sirve? 🎄';
 
 /** Último recurso: se sacan las oraciones que lo ofrecen para hoy y va la frase del local. */
 export function sacarPopurriHoy(mensaje: string, anteriores: string[], hoy?: string): string {

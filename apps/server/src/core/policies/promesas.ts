@@ -59,7 +59,9 @@ function plano(texto: string): string {
 const PROMETE: RegExp[] = [
   // `ve[or]` y no `ver`: "dame un minuto que lo VEO con el local" es la forma
   // más común de las tres y se escapaba por una letra.
-  /\b(dejame que|deja que|dame un|permitime)\b[^.!?]{0,40}\b(chequ|consult|pregunt|fij|ve[or])/,
+  /\b(dejame que|deja que|dame un|permitime)\b[^.!?]{0,40}\b(chequ|consult|pregunt|fij|ve[or]|confirm|revis)/,
+  // "Ahora te confirmo la disponibilidad y te aviso" (30/12, una torta para el 31).
+  /\b(ahora|ya|enseguida)\b[^.!?]{0,12}\bconfirmo (la disponib|si |que (?:haya|tengamos|se pueda|podamos))/,
   // "Dejame chequear cuál es… en un ratito te confirmo" (29/12): sin el "que", y con el plazo adelante.
   /\bdejame (chequear|consultar|preguntar|averiguar|fijarme)\b/,
   /\b(en un (rato|ratito|toque)|enseguida|en breve|a la brevedad)\b[^.!?]{0,12}\bte (lo )?(confirm|avis|respond|contest)(o|amos|an)\b/,
