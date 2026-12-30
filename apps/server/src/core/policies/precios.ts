@@ -224,9 +224,11 @@ export function preciosMalEnLista(text: string, products: Product[]): PrecioMal[
         /\bsin tacc\b/.test(t) && !/\b(no sin tacc|normal(es)?|comun(es)?|con tacc)\b/.test(t);
     }
     // 1) El renglón es nombre + precio y nada más (viñetas y emojis aparte).
+    //    También entre paréntesis: "- Box Requete Feliz ($23.000)", que sale
+    //    $25.000 y se escapó el 29/12 por el paréntesis.
     const linea = crudo.replace(/^[^\p{L}\p{N}]+/u, '').replace(/\*/g, '').trim();
     const m = linea.match(
-      /^(.*?)\s*[:\-–—]?\s*(\$\s?[0-9][0-9.,]*)[\s\p{Extended_Pictographic}️]*$/u,
+      /^(.*?)\s*[:\-–—]?\s*\(?(\$\s?[0-9][0-9.,]*)\)?[\s\p{Extended_Pictographic}️]*$/u,
     );
     if (m && enSinTacc && !/\bsin tacc\b/.test(limpio(m[1]))) {
       const sinTacc = `${limpio(m[1])} sin tacc`;
@@ -238,17 +240,17 @@ export function preciosMalEnLista(text: string, products: Product[]): PrecioMal[
       continue;
     }
 
-    // 2) "<producto> sale / cuesta / está $N" en medio de una oración.
+    // 2) "<producto> sale / cuesta / está $N" o "<producto> ($N)" en una oración.
     const plano = limpio(crudo);
     for (const nombre of nombres) {
       const re = new RegExp(
-        `(^|[^a-z0-9+])${escaparRegex(nombre)}\\s+(?:sale|cuesta|esta|vale)\\s+(?:a\\s+)?(\\$\\s?[0-9][0-9.,]*)`,
+        `(^|[^a-z0-9+])${escaparRegex(nombre)}(?:\\s+(?:sale|cuesta|esta|vale)\\s+(?:a\\s+)?|\\s*\\()(\\$\\s?[0-9][0-9.,]*)`,
         'g',
       );
       for (const hit of plano.matchAll(re)) {
         // Con una cantidad adelante ("2 cookie nutella") ya no es el precio de una.
         const antes = plano.slice(0, (hit.index ?? 0) + hit[1].length).trimEnd();
-        if (/(\d|\bx)$/.test(antes)) continue;
+        if (/(\d|\d\s*x|\bx|\+|\b(?:dos|tres|cuatro|cinco|seis|los|las))$/.test(antes)) continue;
         revisar(nombre, hit[2]);
       }
     }

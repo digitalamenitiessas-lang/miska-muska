@@ -834,6 +834,25 @@ export function createRepositories() {
       return rows.map(toMessage);
     },
 
+    /**
+     * Lo último de cada charla que atiende el bot, cuando es de la clienta y
+     * nadie contestó. Es lo que mira el arranque: ver `Pipeline.retomarLoPendiente`.
+     */
+    async sinContestar(minutos: number): Promise<StoredMessage[]> {
+      const rows = await q(
+        `SELECT * FROM (
+           SELECT DISTINCT ON (m.conversation_id) m.*
+           FROM messages m JOIN conversations c ON c.id = m.conversation_id
+           WHERE c.mode = 'bot'
+             AND m.content_kind <> 'typing'
+             AND m.created_at > now() - make_interval(mins => $1)
+           ORDER BY m.conversation_id, m.created_at DESC
+         ) t WHERE direction = 'in' ORDER BY created_at ASC`,
+        [minutos],
+      );
+      return rows.map(toMessage);
+    },
+
     async setChannelMessageId(
       id: string,
       channelMessageId: string | null,

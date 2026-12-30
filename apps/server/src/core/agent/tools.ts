@@ -52,6 +52,7 @@ import {
   fechaValidaDegustacion,
   horaFueraDeDegustacion,
 } from '../policies/box-degustacion.js';
+import { precioDeclarado } from '../policies/precio-declarado.js';
 import { nombreUsable, telefonoUsable } from '../policies/nombres.js';
 import {
   comprometeLaManana,
@@ -993,7 +994,7 @@ export async function executeTool(
             );
           }
 
-          const declaredPrice = Number(item.precio_unitario);
+          const declaredPrice = precioDeclarado(item.precio_unitario);
           const cantidad = Math.trunc(Number(item.cantidad ?? 1));
           if (!Number.isFinite(cantidad) || cantidad < 1) {
             problemasItems.push(`"${nombre}": la cantidad tiene que ser un número entero de 1 o más.`);
@@ -1009,7 +1010,7 @@ export async function executeTool(
             quantity: Number.isFinite(cantidad) && cantidad >= 1 ? cantidad : 1,
             // El catálogo manda: es el precio real y vigente. El declarado por el
             // modelo solo cubre lo que no está en el catálogo (tortas a medida).
-            unitPrice: product?.price ?? (Number.isFinite(declaredPrice) ? declaredPrice : 0),
+            unitPrice: product?.price ?? declaredPrice,
             ...(observation ? { observation } : {}),
           };
         });

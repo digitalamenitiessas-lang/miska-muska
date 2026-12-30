@@ -10,7 +10,9 @@
 [Unit]
 Description=Bot de Miska Muska (Telegram + API + SSE)
 Documentation=https://github.com/digitalamenitiessas-lang/miska-muska
-After=network-online.target
+# Con Postgres acá, un reinicio del servidor apaga primero el bot y le da tiempo a
+# terminar de contestar con la base todavía viva.
+After=network-online.target postgresql.service postgresql@17-main.service
 Wants=network-online.target
 
 [Service]
@@ -36,8 +38,8 @@ Environment=TZ=America/Argentina/Tucuman
 Restart=always
 RestartSec=5
 
-# El proceso cierra canales, servidor HTTP y pool de Postgres al recibir
-# SIGTERM. Con 25 s termina limpio de sobra.
+# Al recibir SIGTERM el proceso termina las respuestas en curso (hasta 20 s) y
+# después cierra canales, servidor HTTP y pool de Postgres.
 KillSignal=SIGTERM
 TimeoutStopSec=25
 

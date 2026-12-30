@@ -77,7 +77,30 @@ const PROMETE: RegExp[] = [
  */
 export function prometeConsultar(texto: string): boolean {
   const t = plano(texto);
-  return PROMETE.some((re) => re.test(t));
+  return PROMETE.some((re) => re.test(t)) || prometeQueLoVeAlguien(texto);
+}
+
+/*
+  "A LAS 08:00 ALGUIEN DEL LOCAL SE LO TOMA Y TE CONFIRMA" (30/12).
+
+  Con el local cerrado el bot no dice "lo chequeo": dice que lo ve una persona
+  cuando abran. Es la misma promesa y no estaba en la lista, así que un pan
+  dulce para el 31 quedó esperando a las 8 sin que el panel dijera nada.
+
+  Se mira oración por oración. "Si me pasás la dirección, alguien del local te
+  confirma cuánto sale" todavía no le debe nada a nadie: falta que la clienta
+  conteste, y ahí se marca con lo que siga.
+*/
+const LO_VE_ALGUIEN =
+  /\b(alguien|una persona|las chicas|el equipo|el local)\b(?: (?:del|de) (?:local|equipo))?[^.!?]{0,40}\b(se (?:lo|la|los|las) toma|se encarga de|te (?:lo |la )?(?:confirm|respond|contest|escrib|avis)(?:a|e|an|en)|toma (?:tu|el) pedido|coordina)\b/;
+const FALTA_ELLA =
+  /\b(si (?:me|nos|queres|preferis|igual)|cuando (?:me|nos|vea|llegue|pase|mandes|hagas)|pasame|mandame|me (?:la |lo )?(?:pasas|das|mandas|decis|confirmas)|necesit\w+|una vez que|apenas (?:me|nos|el local me|tengamos|vea|llegue|pases|mandes|transfieras))\b/;
+
+function prometeQueLoVeAlguien(texto: string): boolean {
+  return texto
+    .split(/\n|(?<=[.!?])\s+/)
+    .map(plano)
+    .some((o) => LO_VE_ALGUIEN.test(o) && !FALTA_ELLA.test(o) && !/\b(ya|me) (?:te )?confirmo\b|\?/.test(o));
 }
 
 /*

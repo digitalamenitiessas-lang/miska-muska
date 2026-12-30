@@ -196,11 +196,20 @@ interface SendOptions {
 /** Media hora entre intentos de rescate en la misma charla. */
 const REINTENTO_DE_CARGA_MS = 30 * 60 * 1000;
 
+/**
+ * Cuánto para atrás mira el arranque. Un reinicio tarda segundos y uno del
+ * servidor, un minuto. Más largo volvería sobre charlas que se cerraron solas
+ * con un "gracias" al que el bot decidió no contestar.
+ */
+const RETOMAR_MINUTOS = 10;
+
 export class Pipeline {
   #repos: Repositories;
   #resolve: AdapterResolver;
   #pending = new Map<string, NodeJS.Timeout>();
   #running = new Set<string>();
+  /** El proceso se está apagando. Ver `apagar`. */
+  #cerrando = false;
   #errorStreak = new Map<string, number>();
   /*
     Último mensaje entrante que un turno ya LEYÓ y contestó, por conversación.
@@ -321,6 +330,11 @@ export class Pipeline {
     void this.#guardarAdjunto(conversation, stored);
     void this.#avisarSiEsComprobante(conversation, stored);
     void this.#avisarSiLlego(conversation, stored);
+    await this.#atender(conversation, stored);
+  }
+
+  /** Decide qué hacer con un mensaje ya guardado: nada, un rápido o el modelo. */
+  async #atender(conversation: Conversation, stored: StoredMessage): Promise<void> {
     // `payload` viene de una columna jsonb: ya es un objeto, no hay que parsearlo.
     const content = (stored.payload ?? { kind: 'text', text: '' }) as InboundContent;
     const decision = await route({ repos: this.#repos, conversation, content });
@@ -331,9 +345,9 @@ export class Pipeline {
     }
 
     const adapter = this.#resolve(conversation.channel);
-    if (adapter?.markRead && inbound.channelMessageId) {
+    if (adapter?.markRead && stored.channelMessageId) {
       adapter
-        .markRead(inbound.channelMessageId, {
+        .markRead(stored.channelMessageId, {
           channel: conversation.channel,
           externalId: conversation.externalId,
         })
@@ -978,6 +992,8 @@ export class Pipeline {
    * lo elige quien atiende y no yo.
    */
   #scheduleAgentTurn(conversationId: string, esperaMs = ESPERA_POR_DEFECTO): void {
+    // Apagándose no se empieza nada: lo que entre ahora lo toma el próximo arranque.
+    if (this.#cerrando) return;
     const existing = this.#pending.get(conversationId);
     if (existing) clearTimeout(existing);
     const timer = setTimeout(() => {
@@ -985,6 +1001,53 @@ export class Pipeline {
       void this.#runAgentTurn(conversationId);
     }, esperaMs);
     this.#pending.set(conversationId, timer);
+  }
+
+  /**
+   * El proceso se está por apagar: termina lo que ya está contestando.
+   *
+   * El 29/12 dos clientas que querían comprar para ese día escribieron segundos
+   * antes de un reinicio. El turno vivía en memoria, murió con el proceso, y
+   * ninguna recibió respuesta ni quedó marcada en el panel.
+   *
+   * Los turnos que todavía esperaban no se corren acá: el mensaje está guardado
+   * y lo levanta `retomarLoPendiente` al volver. La excepción es el que alguien
+   * del local pidió al resolver una consulta: ahí lo último es del bot, y al
+   * arrancar no habría cómo saber que se debía algo.
+   */
+  async apagar(maxMs: number): Promise<void> {
+    this.#cerrando = true;
+    for (const [id, timer] of this.#pending) {
+      clearTimeout(timer);
+      if (this.#forzar.has(id) && !this.#running.has(id)) void this.#runAgentTurn(id);
+    }
+    this.#pending.clear();
+    const limite = Date.now() + maxMs;
+    while ((this.#running.size || this.#bajando) && Date.now() < limite) {
+      await new Promise((listo) => setTimeout(listo, 100));
+    }
+    if (this.#running.size) {
+      log('warn', `Se apaga con ${this.#running.size} respuesta(s) a medio hacer.`);
+    }
+  }
+
+  /** Al arrancar: contesta a quien escribió recién y se quedó sin respuesta. */
+  async retomarLoPendiente(): Promise<void> {
+    try {
+      const pendientes = await this.#repos.messages.sinContestar(RETOMAR_MINUTOS);
+      for (const mensaje of pendientes) {
+        // Un "me gusta" o un sticker no esperan respuesta.
+        if (/^\[(sticker|mensaje de WhatsApp tipo reaction)\]$/.test(mensaje.text)) continue;
+        // Si en estos segundos escribió de nuevo, ese mensaje ya programó el turno.
+        if (this.#pending.has(mensaje.conversationId) || this.#running.has(mensaje.conversationId)) continue;
+        const conversation = await this.#repos.conversations.get(mensaje.conversationId);
+        if (!conversation) continue;
+        log('info', `Retomo una charla que quedó sin respuesta (${conversation.id}).`);
+        await this.#atender(conversation, mensaje);
+      }
+    } catch (err) {
+      log('error', 'No pude retomar las charlas pendientes al arrancar', err);
+    }
   }
 
   async #runAgentTurn(conversationId: string): Promise<void> {

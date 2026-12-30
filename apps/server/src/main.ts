@@ -72,6 +72,9 @@ async function main(): Promise<void> {
   */
   setInterval(() => void pasadaDelMonitor(repos), CADA_MS).unref();
 
+  // Después de los canales, que es por donde sale la respuesta.
+  void pipeline.retomarLoPendiente();
+
   const health = await channels.healthAll();
   for (const entry of health) {
     bus.emit({ type: 'channel-status', channel: entry.channel, ok: entry.ok, detail: entry.detail });
@@ -95,8 +98,13 @@ async function main(): Promise<void> {
     log('warn', 'Sin ADMIN_TOKEN: la API de gestión está abierta. No dejes esto así en producción.');
   }
 
+  let cerrando = false;
   const shutdown = async (signal: string) => {
+    if (cerrando) return;
+    cerrando = true;
     log('info', `Recibí ${signal}, cerrando…`);
+    // Primero lo que se está contestando: systemd espera 25 s (TimeoutStopSec).
+    await pipeline.apagar(20_000);
     await channels.stopAll();
     await app.close();
     await closeDb();
