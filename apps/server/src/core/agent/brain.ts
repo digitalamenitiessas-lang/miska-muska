@@ -73,6 +73,7 @@ import {
   aclararDiasPanDulce,
   corregirDiaPanDulce,
   corregirPanDulceDeHoy,
+  marcarPanDulceAgotado,
   corregirPreciosPanDulce,
   estadoPanDulce,
   panDulceCualquierDia,
@@ -862,6 +863,11 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
         frase del local. A quien ya lo compró no se le toca. Ver policies/box-popurri.ts.
       */
       const comprados = [...dailyContext.openOrders, ...(dailyContext.ultimosPedidos ?? [])];
+      const panMarcado = marcarPanDulceAgotado(turn.bubbles.join('\n\u0000\n'), dailyContext.products);
+      if (panMarcado) {
+        log('warn', `PAN DULCE AGOTADO EN LA LISTA, SE MARCA (${toolContext.conversation.id}).`);
+        turn.bubbles = panMarcado.split('\n\u0000\n');
+      }
       const agotados = agotadosQueNombra(turn.bubbles.join('\n'), dailyContext.products).filter(
         (p) =>
           !yaLoCompro(comprados, p, localToday()) &&
@@ -877,7 +883,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
           content:
             `[nota del sistema] Ese mensaje NO se mandó: nombraba el ${agotados.map((p) => p.name).join(' y el ')} como si ` +
             'hubiera, y SE AGOTÓ (ni para hoy ni para encargar, aunque antes en la charla se lo hayas ofrecido). ' +
-            'No pases el alias por ese box ni digas que se puede encargar. Sacalo de las opciones. Si la clienta lo ' +
+            'No pases el alias por eso ni digas que se puede encargar. Sacalo de las opciones. Si la clienta lo ' +
             `pidió, usá este texto: "${fraseDeAgotado(agotados[0]!.name, dailyContext.products)}". Contestá también lo ` +
             'demás que haya preguntado. Para el cliente es tu primer mensaje: no menciones esta nota.',
         });
@@ -906,10 +912,9 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
           role: 'user',
           content:
             `[nota del sistema] Ese mensaje NO se mandó por esta parte: "${fiestasMal.slice(0, 140)}". ` +
-            'La Navidad ya pasó: no nombres el 23 ni el 24 ni digas "para Navidad". Los box (Felices ' +
-            'Fiestas, Popurrí Navideño, Degustación) y los budines rellenos se encargan para el día que ' +
-            'necesite, y los pan dulces para el martes 29, miércoles 30 o jueves 31. Nada de eso está ' +
-            `agotado. Lo que es PARA AÑO NUEVO se retira ${FRASE_ANIO_NUEVO}. Escribilo de nuevo con eso. ` +
+            'La Navidad ya pasó: no nombres el 23 ni el 24 ni digas "para Navidad". Un box navideño apagado ' +
+            'en el catálogo está agotado; los encendidos y los budines rellenos se encargan para el día que ' +
+            `necesite. ${estadoPanDulce(dailyContext.products, localToday())} Lo que es PARA AÑO NUEVO se retira ${FRASE_ANIO_NUEVO}. Escribilo de nuevo con eso. ` +
             'Para el cliente es tu primer mensaje: no pidas disculpas ni menciones esta nota.',
         });
         continue;

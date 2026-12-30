@@ -92,7 +92,7 @@ export interface ToolDefinition {
 
 import { diaCorto, esDiaCerrado, proximoDiaAbierto } from '../policies/dias-cerrados.js';
 import { franjaEspecial, horarioEspecial } from '../policies/horario-especial.js';
-import { esPopurri, preguntaPopurri, reemplazosDeAgotado } from '../policies/box-popurri.js';
+import { esPopurri, preguntaPopurri, alternativasDe, reemplazosDeAgotado } from '../policies/box-popurri.js';
 import { faltaLaFruta } from '../policies/rules.js';
 
 export interface ToolContext {
@@ -1364,13 +1364,13 @@ export async function executeTool(
               return !!p && seAgoto(p);
             }))
         ) {
-          log('warn', `BOX AGOTADO, NO SE CARGA (${ctx.conversation.id})`);
+          log('warn', `AGOTADO, NO SE CARGA (${ctx.conversation.id})`);
           return {
             ok: false,
             error:
               `No cargué el pedido: ${items.map((i) => productsById.get(i.productId ?? '')).filter((p) => p && seAgoto(p)).map((p) => p!.name).join(' y ')} ` +
               'SE AGOTÓ, no hay para hoy ni para otro día. No pases el alias. Decile con buena onda que ' +
-              `se agotó y ofrecele ${reemplazosDeAgotado([...productsById.values()]).map((p) => p.name).join(' o ') || 'otra cosa que haya hoy'}, con precio y foto.`,
+              `se agotó y ofrecele lo que SÍ hay, con precio: ${alternativasDe(items.map((i) => productsById.get(i.productId ?? '')).filter((p): p is Product => !!p && seAgoto(p)), [...productsById.values()])}.`,
           };
         }
 
@@ -2524,7 +2524,8 @@ export async function executeTool(
           };
         }
         // Agotado: la foto es un flyer con el precio, y mandarla es ofrecerlo (Agus, 24/12).
-        if (!cursoId && seAgoto(item as Product)) {
+        // La foto de un pan dulce es el flyer de todos: esa sí sale.
+        if (!cursoId && seAgoto(item as Product) && !esPanDulce(item as Product)) {
           log('warn', `FOTO DE UN BOX AGOTADO, NO SE MANDA (${ctx.conversation.id})`);
           return {
             ok: false,

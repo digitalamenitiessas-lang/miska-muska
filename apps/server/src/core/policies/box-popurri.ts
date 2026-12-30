@@ -14,6 +14,7 @@
   Dura lo que duran las fiestas: después, "box popurrí" vuelve a ser uno solo.
 */
 import type { Order, Product } from '../types/domain.js';
+import { esPanDulce, nombraPanDulce } from './pan-dulce.js';
 import { seAgoto } from './rules.js';
 
 const HASTA = '2026-12-31';
@@ -96,7 +97,7 @@ export function agotadosQueNombra(texto: string, products: Product[]): Product[]
   const partes = plano(texto).split(/\n+|(?<=[.!?])\s+|,?\s*\b(?=pero\b|aunque\b)/).filter((t) => t.trim());
   return products.filter((p) => {
     if (!seAgoto(p)) return false;
-    const lo = NOMBRA.find(([re]) => re.test(plano(p.name)))?.[1];
+    const lo = nombraPanDulce(p) ?? NOMBRA.find(([re]) => re.test(plano(p.name)))?.[1];
     if (!lo) return false;
     const nombraOtro = (t: string) => NOMBRA.some(([, es]) => es !== lo && es(t));
     const menciones = partes.flatMap((t, i) => (lo(t) ? [i] : []));
@@ -130,14 +131,42 @@ const TRAE: Array<[RegExp, string]> = [
   [/degustacion/, '16 porciones de postres'],
 ];
 
+/** "Pan dulces y budines hay en stock, para que ofrezca eso" (Sofi, 30/12). */
+function panDulcesYBudines(products: Product[]): string | null {
+  const hay = products.filter((p) => p.availableToday && (esPanDulce(p) || /^budin relleno/.test(plano(p.name))));
+  if (!hay.length) return null;
+  const que = [
+    hay.some((p) => esPanDulce(p)) ? 'Pan dulces rellenos' : '',
+    hay.some((p) => !esPanDulce(p)) ? 'Budines rellenos' : '',
+  ].filter(Boolean).join(' y ').replace(' y Budines', ' y budines');
+  return `🍞 ${que}, desde $${Math.min(...hay.map((p) => p.price)).toLocaleString('es-AR')}`;
+}
+
+/** Qué ofrecer en lugar de lo agotado, en palabras, para las notas al modelo. */
+export function alternativasDe(cuales: Product[], products: Product[]): string {
+  const pan = products.filter((p) => p.availableToday && esPanDulce(p)).map((p) => p.name);
+  const budines = products.filter((p) => p.availableToday && /^budin relleno/.test(plano(p.name))).map((p) => p.name);
+  const soloPan = cuales.length > 0 && cuales.every((p) => esPanDulce(p));
+  const box = soloPan ? [] : reemplazosDeAgotado(products).map((p) => p.name);
+  return [...box, ...pan, ...budines].join(', ') || 'otra cosa que haya hoy';
+}
+
 /** Lo que se contesta cuando piden un box agotado: que no hay más, y qué hay en su lugar. */
 export function fraseDeAgotado(cual: string, products: Product[]): string {
+  if (/^pan dulce/.test(plano(cual))) {
+    const hay = products.filter((p) => p.availableToday && esPanDulce(p));
+    if (!hay.length) return `El ${cual} se agotó 🙈 Te cuento qué otras cosas tenemos?`;
+    const lista = hay.map((p) => `🍞 ${p.name}: $${p.price.toLocaleString('es-AR')}`);
+    return `El ${cual} se agotó 🙈 pero tenemos:\n\n${lista.join('\n')}\n\nCuál te gusta?`;
+  }
   const otros = reemplazosDeAgotado(products);
-  if (!otros.length) return `El ${cual} se agotó 🙈 Te cuento qué otras cosas tenemos?`;
+  const sueltos = panDulcesYBudines(products);
+  if (!otros.length && !sueltos) return `El ${cual} se agotó 🙈 Te cuento qué otras cosas tenemos?`;
   const lineas = otros.map((p) => {
     const trae = TRAE.find(([re]) => re.test(plano(p.name)))?.[1];
     return `🎄 ${p.name} ($${p.price.toLocaleString('es-AR')})${trae ? `: ${trae}` : ''}`;
   });
+  if (sueltos) lineas.push(sueltos);
   return `El ${cual} se agotó 🙈 pero te puedo ofrecer:\n\n${lineas.join('\n')}\n\nTe gusta? Para qué día lo querés?`;
 }
 

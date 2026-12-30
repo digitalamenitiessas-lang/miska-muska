@@ -147,8 +147,8 @@ export function estadoPanDulce(products: DelDia[], hoy: string): string {
   const lista = (hay: boolean): string => pan.filter((p) => p.availableToday === hay).map((p) => p.name).join(', ');
   const dias = diasDeRetiroPanDulce(hoy);
   return (
-    `Para retirar HOY hay: ${lista(true) || 'ninguno'}. HOY NO hay: ${lista(false) || 'todos están'}. ` +
-    (dias ? `Todos se pueden encargar para ${dias}, y para ninguna otra fecha.` : 'No se encargan para otra fecha.')
+    `De pan dulce HAY: ${lista(true) || 'ninguno'}. AGOTADOS, ni para hoy ni para encargar: ${lista(false) || 'ninguno'}. ` +
+    (dias ? `Los que hay también se pueden encargar para ${dias}, y para ninguna otra fecha.` : 'No se encargan para otra fecha.')
   );
 }
 
@@ -215,8 +215,8 @@ export function corregirPanDulceDeHoy(texto: string, products: DelDia[], hoy: st
   const hay = [...new Set(products.filter((p) => esPanDulce(p) && p.availableToday).map(saborDe))];
   const dias = diasDeRetiroPanDulce(hoy);
   const verdad =
-    (hay.length ? `De pan dulce, para hoy tenemos ${hay.map((x) => `el de ${x}`).join(', ')}.` : 'Hoy no nos queda pan dulce.') +
-    (dias ? ` Lo podés encargar para ${dias}.` : '');
+    (hay.length ? `De pan dulce, para hoy tenemos ${hay.map((x) => `el de ${x}`).join(', ')}.` : 'Ya no nos queda pan dulce.') +
+    (dias && hay.length ? ` Lo podés encargar para ${dias}.` : '');
   return conBarraN(texto)
     .map((o, k) => (k === mal[0] ? verdad : mal.includes(k) ? '' : o))
     .join('')
@@ -317,4 +317,65 @@ export function corregirPreciosPanDulce(texto: string, products: Pick<Product, '
     return `${cuerpo} (el de ${nombre}: ${suyos})${cierre}`;
   });
   return cambio ? nuevas.join('\n') : null;
+}
+
+/*
+  "ÚNICAMENTE PAN DE 1/4 KINDER NO HAY" (Sofi, 30/12). Apagado en el panel es
+  agotado. El sabor sí está en el otro tamaño, así que en una lista de precios se
+  marca solo ese renglón; si lo ofrece en una frase, lo frena `agotadosQueNombra`.
+*/
+const saborYTamanio = (p: Pick<Product, 'name'>): { sabor: RegExp; t: string } | null => {
+  const n = plano(p.name);
+  const sabor = SABORES.find(([, s]) => s.test(n))?.[0];
+  const t = n.match(/1\/([24])/)?.[1];
+  return esPanDulce(p) && sabor && t ? { sabor, t } : null;
+};
+
+/** ¿El texto (ya sin tildes) nombra ESTE pan dulce, con su tamaño? */
+export function nombraPanDulce(p: Pick<Product, 'name'>): ((t: string) => boolean) | null {
+  const suyo = saborYTamanio(p);
+  if (!suyo) return null;
+  const tam = suyo.t === '4' ? '(?:1\\/4|cuarto)' : '(?:1\\/2|medio)';
+  const re = new RegExp(`(?:${suyo.sabor.source})(?:(?!1\\/[24]|cuarto|medio)[^\\n$]){0,30}${tam}`);
+  return (t) => re.test(t.replace(BUDIN, ''));
+}
+
+const PRECIO = /\$\s?\d[\d.]*/;
+/** La lista con el tamaño agotado marcado, o null si no hay nada que tocar. */
+export function marcarPanDulceAgotado(texto: string, products: Product[]): string | null {
+  const agotados = products.filter((p) => !p.availableToday).map(saborYTamanio).filter((x) => x !== null);
+  if (!agotados.length || !PAN.test(plano(texto).replace(/\bmini pan(?:es)? dulces?\b/g, ''))) return null;
+  let cambio = false;
+  let sabor: RegExp | null = null;
+  let tamanio: string | null = null;
+  const lineas = texto.split('\n').map((l) => {
+    const t = plano(l);
+    if (!t.trim()) return l;
+    if (/\bbudin|\bbox\b|\bmini\b/.test(t)) {
+      sabor = tamanio = null;
+      return l;
+    }
+    const suyos = SABORES.filter(([d]) => d.test(t)).map(([d]) => d);
+    const tams = [...t.matchAll(/1\/([24])/g)].map((m) => m[1]!);
+    // Títulos: "Pan dulce Kinder:" arriba de los tamaños, o "1/4 kg:" arriba de los sabores.
+    if (suyos.length) sabor = suyos.length === 1 && !PRECIO.test(l) ? suyos[0]! : null;
+    if (tams.length) tamanio = tams.length === 1 && !suyos.length && !PRECIO.test(l) ? tams[0]! : null;
+    const de = suyos.length === 1 ? suyos[0]! : suyos.length ? null : sabor;
+    const a = de && agotados.filter((x) => x.sabor === de);
+    if (!a || !a.length) return l;
+    let nueva = l;
+    for (const { t: n } of a) {
+      if (tams.includes(n)) {
+        nueva = nueva.replace(
+          new RegExp(`(1\\/${n}(?:\\s*kg)?)\\s*[:—–-]?\\s*(?:\\$\\s?\\d[\\d.]*(?:\\s*\\([^)\\n]*\\))?|\\([^)\\n]*(?:no hay|no nos queda|encarg)[^)\\n]*\\))`, 'i'),
+          '$1 agotado',
+        );
+      } else if (!tams.length && tamanio === n) {
+        nueva = nueva.replace(PRECIO, 'agotado');
+      }
+    }
+    if (nueva !== l) cambio = true;
+    return nueva;
+  });
+  return cambio ? lineas.join('\n') : null;
 }

@@ -1116,13 +1116,14 @@ export const faltaLaFruta = (p: Pick<Product, 'name' | 'availableToday'>): boole
 
   El 30/12 entraron todos (Sofi: "ya tenemos desactivados los box porque están
   agotados y los sigue vendiendo"): un box navideño apagado en el panel no se
-  vende para ninguna fecha. Apagarlo alcanza.
+  vende para ninguna fecha. Apagarlo alcanza. Y los pan dulces igual (Sofi, 30/12:
+  "únicamente pan de 1/4 Kinder no hay", que era el único apagado).
 */
 export const seAgoto = (
   p: Pick<Product, 'name' | 'availableToday'>,
 ): boolean =>
   !p.availableToday &&
-  /^box (?:pap[aá] noel|felices fiestas|popurr[ií] navide|degustaci|(?:de )?cookies)/i.test(p.name.trim());
+  /^box (?:pap[aá] noel|felices fiestas|popurr[ií] navide|degustaci|(?:de )?cookies)|^pan dulce/i.test(p.name.trim());
 
 /** true si ESTE producto se puede encargar para otro día. */
 export const seEncargaProducto = (
