@@ -22,7 +22,8 @@ export interface HorarioEspecial {
 }
 
 export const HORARIOS_ESPECIALES: Readonly<Record<string, HorarioEspecial>> = {
-  '2026-12-31': { abre: 8 * 60, cierra: 18 * 60, texto: 'de 8 a 18 hs', retiro: { desde: 11 * 60, hasta: 16 * 60, texto: 'de 11 a 16 hs' } },
+  // Agus dijo 8 a 18, pero el 31 al mediodía el local les escribía a las clientas "16hs cerramos" (ok de Lu, 31/12).
+  '2026-12-31': { abre: 8 * 60, cierra: 16 * 60, texto: 'de 8 a 16 hs', retiro: { desde: 11 * 60, hasta: 16 * 60, texto: 'de 11 a 16 hs' } },
 };
 
 export const horarioEspecial = (fecha: string | null | undefined): HorarioEspecial | null =>
@@ -41,7 +42,8 @@ export function avisoHorarioEspecial(hoy: string = localToday()): string | null 
         `las ${h.cierra / 60}. ` +
         (f === hoy
           ? `Lo que ya estaba encargado y los BOX NAVIDEÑOS (Degustación y Popurrí Navideño), aunque los pidan hoy, se ` +
-            `retiran ${h.retiro.texto}, nunca "hasta las ${h.cierra / 60}"; lo demás que se compra hoy, hasta el cierre.`
+            `retiran ${h.retiro.texto}; lo demás que se compra hoy, hasta el cierre. ` +
+            `HOY SE CIERRA A LAS ${h.cierra / 60}: si en la charla se dijo otra hora, vale esta, y no ofrezcas nada para después.`
           : `LO QUE SE ENCARGA PARA ESE DÍA SE RETIRA ${h.retiro.texto.toUpperCase()} (o lo busca un Uber en ese ` +
             'horario). No preguntes a qué hora viene: decile esa franja. Si pide otra hora, decile el horario de retiro.')
       );
@@ -55,7 +57,9 @@ const plano = (s: string): string =>
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
 
-const NIEGA = /\b(?:no|ni|tampoco|cerrad[oa]s?|cerramos)\b/;
+const NIEGA = /\b(?:no|ni|tampoco|cerrad[oa]s?|cerramos(?! (?:hoy )?a las))\b/;
+/** "Estamos hasta las 18", "cerramos a las 18": sin decir el día, es hoy. */
+const DEL_CIERRE = /\b(?:cerramos|cierra\w*|abiert[oa]s?|atend\w+|estamos|recibimos|hasta las)\b/;
 const DIA = 'lunes|martes|miercoles|jueves|viernes|sabado|domingo';
 
 const oraciones = (texto: string): string[] => texto.split(/(\n+|(?<=[.!?])\s+)/);
@@ -151,12 +155,14 @@ function malas(texto: string, hoy: string, boxHoy = false): Map<number, Mala> {
   // Con un box navideño, "tenés hasta las 18 para retirarlo" es hoy aunque no diga el día.
   let enTema: string | null = boxHoy && vigentes.includes(hoy) ? hoy : null;
   let retirando = false;
+  const otroDiaEnElMensaje = nombraOtroDia(plano(texto), hoy, hoy);
   oraciones(texto).forEach((cruda, k) => {
     if (k % 2) return;
     const o = plano(cruda);
     const dicha = vigentes.find((f) => soloEseDia(o, f, hoy)) ?? null;
     if (dicha !== null && dicha !== enTema) retirando = false;
     if (dicha) enTema = dicha;
+    else if (!enTema && vigentes.includes(hoy) && !otroDiaEnElMensaje && DEL_CIERRE.test(o)) enTema = hoy;
     else if (enTema && nombraOtroDia(o, enTema, hoy)) enTema = null;
     if (!enTema || NIEGA.test(o)) return;
     const h = HORARIOS_ESPECIALES[enTema];

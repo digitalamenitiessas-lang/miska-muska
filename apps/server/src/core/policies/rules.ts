@@ -1667,7 +1667,7 @@ export function sePuedenTomarPedidos(settings: BotSettings, at = new Date()): bo
   // El 25/12 y el 1/1 no se toma nada en todo el día. Ver policies/dias-cerrados.ts.
   if (esDiaCerrado(localToday(at))) return false;
   const desde = pedidosDesdeElDia(settings, at);
-  // El 31/12 se cierra a las 18: después de esa hora no se toma nada más.
+  // El 31/12 se cierra más temprano: después de esa hora no se toma nada más.
   const especial = horarioEspecial(localToday(at));
   const tope = aMinutos(settings.pedidosHasta);
   const hasta = especial && tope !== null ? Math.min(tope, especial.cierra) : tope;

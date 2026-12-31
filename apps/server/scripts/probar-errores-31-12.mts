@@ -21,10 +21,10 @@ es('Sabri 1', horaFueraDelEspecial(sabri1, HOY, true), HOY);
 es('Sabri 1 corregido', corregirHoraEspecial(sabri1, HOY, true).includes('lo retirás hoy de 11 a 16 hs (que ya es en un rato), o para el sábado 2'), true);
 es('Sabri 2', horaFueraDelEspecial(sabri2, HOY, true), HOY);
 es('Sabri 2 corregido', corregirHoraEspecial(sabri2, HOY, true), 'A partir de las 08:00 cuando abrimos te lo tomo y te confirmo. El jueves 31/12 se retira de 11 a 16 hs.');
-es('sin box se deja', horaFueraDelEspecial(sabri2, HOY, false), null);
+es('sin box se deja', horaFueraDelEspecial(sabri2, HOY, false), HOY);
 es('bien dicho', horaFueraDelEspecial('El Box Degustación se retira hoy de 11 a 16 hs en Marcos Paz 473. A las 08:00 alguien del local te confirma.', HOY, true), null);
-es('horario del local', horaFueraDelEspecial('Hoy abrimos de 8 a 18 hs, de corrido. El box lo retirás de 11 a 16 hs.', HOY, true), null);
-es('pan dulce del mostrador', horaFueraDelEspecial('El pan dulce lo podés retirar hoy hasta las 18 hs.', HOY, true), null);
+es('horario del local', horaFueraDelEspecial('Hoy abrimos de 8 a 16 hs, de corrido. El box lo retirás de 11 a 16 hs.', HOY, true), null);
+es('pan dulce del mostrador', horaFueraDelEspecial('El pan dulce lo podés retirar hoy hasta las 16 hs.', HOY, true), null);
 es('charla de box', hablaDeBoxNavideno('Tenés hasta las 18 hs', ['Hola quiero box degustación', 'Bien gracias']), true);
 es('charla de cookies', hablaDeBoxNavideno('Tenés hasta las 18 hs', ['El Box Degustación sale $48.000', 'quiero cookies']), false);
 

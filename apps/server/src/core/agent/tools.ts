@@ -1419,7 +1419,7 @@ export async function executeTool(
         }
 
         /*
-          EL 31/12 ABREN DE 8 A 18 Y LO ENCARGADO SE RETIRA DE 11 A 16 (Agus,
+          EL 31/12 ABREN DE 8 A 16 Y LO ENCARGADO SE RETIRA DE 11 A 16 (Agus,
           26/12). Fuera de eso no se carga; una franja que se pasa se recorta. Ver
           policies/horario-especial.ts.
         */

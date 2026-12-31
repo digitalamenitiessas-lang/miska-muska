@@ -1143,7 +1143,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
         turn.bubbles = turn.bubbles.map((b) => corregirDiaCerrado(b)).filter(Boolean);
       }
       /*
-        EL 31/12 ABREN DE 8 A 18 Y SE RETIRA DE 11 A 16 (Agus, 26/12). El horario de siempre, con las
+        EL 31/12 ABREN DE 8 A 16 Y SE RETIRA DE 11 A 16 (Agus, 26/12). El horario de siempre, con las
         21:30, está en toda la ficha y le gana al del día: se rehace, y si vuelve
         se corrige solo. Ver policies/horario-especial.ts.
       */

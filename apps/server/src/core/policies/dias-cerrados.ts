@@ -132,7 +132,7 @@ const CON_BARRA = /(?<![\d/])(\d{1,2})\/(0?1|12)(?![\d/])/g;
 const cierraDeMas = (oracion: string, hoy: string): string[] => {
   const o = plano(oracion);
   // "El 1 cerramos y el 2 abrimos", "atendemos hasta las 16": ahí ya dice cuál abre.
-  if (!CIERRA.test(o) || /(?<!\bno )\b(?:abrimos|abre|abrir|atendemos|atendiendo|hasta las)\b/.test(o)) return [];
+  if (!CIERRA.test(o) || /(?<!\bno )\b(?:abrimos|abre|abrir|atendemos|atendiendo|hasta las|a las \d{1,2})\b/.test(o)) return [];
   const dichos = new Set<string>();
   for (const m of o.matchAll(NUMEROS)) {
     for (const d of [m[1], m[2], m[3]]) if (d) dichos.add(`${m[4] === 'enero' ? '01' : '12'}-${d.padStart(2, '0')}`);
