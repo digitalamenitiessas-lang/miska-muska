@@ -323,6 +323,7 @@ const LADO_EQUIVOCADO: Array<[RegExp, (coincidencia: string) => string]> = [
 */
 const MARCADORES_INTERNOS: Array<[RegExp, string]> = [
   [/\[\s*operador del local\s*\]\s*/gi, ''],
+  [/\[\s*responde marcando [^\]\n]*\]\s*/gi, ''],
   [/\bel operador del local\b/gi, 'el local'],
   [/\b(?:un|el) operador\b(?! del)/gi, 'el local'],
   [/\[\s*(?:hoy|ayer)\s*\]\s*/gi, ''],

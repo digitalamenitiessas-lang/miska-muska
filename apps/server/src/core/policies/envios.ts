@@ -135,7 +135,9 @@ const ANTES = 40;
 
 /** true si el texto afirma que el pedido ya salió o va en camino. */
 export function afirmaQueYaSalio(texto: string): boolean {
-  const plano = normalizar(texto);
+  // "Sí, el cadete ya va en camino": sin tildes, ese "sí" se leía como el "si" de una
+  // condición y la frase pasaba. El 30/12 se lo dijo a una clienta sin saberlo.
+  const plano = normalizar(texto.replace(/(?<!\p{L})(?:sí|si(?=\s*[,.!]))(?!\p{L})/giu, ' '));
   for (const patron of YA_SALIO) {
     const m = patron.exec(plano);
     if (!m) continue;

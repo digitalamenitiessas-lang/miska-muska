@@ -96,7 +96,15 @@ import {
 import { elComprobanteEntroRecien } from '../policies/cookies.js';
 import { agotadosQueNombra, fraseDeAgotado, muestraLosDosPopurri, ponerAntesDeLaPregunta, popurriSinDefinir, preguntaPopurri, sugerirAlternativas, yaLoCompro } from '../policies/box-popurri.js';
 import { corregirHoraEspecial, horaFueraDelEspecial, horarioEspecial } from '../policies/horario-especial.js';
-import { corregirDiaCerrado, diaCorto, ofreceDiaCerrado, proximoDiaAbierto } from '../policies/dias-cerrados.js';
+import { confundePopurri, corregirCambioEnBox, ofreceCambioEnBox, pideCambio } from '../policies/cambios-en-box.js';
+import {
+  cierraUnDiaAbierto,
+  corregirCierraDeMas,
+  corregirDiaCerrado,
+  diaCorto,
+  ofreceDiaCerrado,
+  proximoDiaAbierto,
+} from '../policies/dias-cerrados.js';
 import {
   corregirHorarioDegustacion,
   hablaSoloDeDegustacion,
@@ -126,6 +134,7 @@ import { executeTool, TOOL_DEFINITIONS, type ToolContext } from './tools.js';
 import {
   calendario,
   diceQueConsulta,
+  corregirDiaDeLaSemana,
   diceQueSeArmaYa,
   fechaLegible,
   fechasMal,
@@ -287,6 +296,14 @@ function rotuloDeDia(dia: string, hoy: string): string {
   return `el ${Number(d)}/${Number(m)}/${a}`;
 }
 
+/** Lo que la clienta marcó al responder: "este quiero" sobre una foto no dice nada sin la foto. */
+export function rotuloDeCita(m: Pick<StoredMessage, 'direction' | 'payload'>): string {
+  if (m.direction !== 'in') return '';
+  const cita = (m.payload as { cita?: { de?: string; texto?: string } } | null)?.cita;
+  if (!cita?.texto) return '';
+  return `[responde marcando ${cita.de === 'clienta' ? 'su propio mensaje' : 'este mensaje nuestro'}: "${cita.texto}"] `;
+}
+
 export function toApiMessages(history: StoredMessage[]): ChatMessage[] {
   const messages: ChatMessage[] = [];
   const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Tucuman' });
@@ -306,7 +323,9 @@ export function toApiMessages(history: StoredMessage[]): ChatMessage[] {
     const marca = dia !== diaAnterior ? `[${rotuloDeDia(dia, hoy)}]\n` : '';
     diaAnterior = dia;
     const prefix =
-      marca + (m.direction === 'out' && m.author === 'human' ? '[operador del local] ' : '');
+      marca +
+      (m.direction === 'out' && m.author === 'human' ? '[operador del local] ' : '') +
+      rotuloDeCita(m);
     const last = messages.at(-1);
     if (last?.role === role && typeof last.content === 'string') {
       // Unir turnos consecutivos del mismo rol deja el historial más limpio y
@@ -1605,6 +1624,27 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
           `hay fechas mal (${fechas.join('; ')}). Calendario: ${calendario(hoy)}`,
         );
       }
+      // Cerrado de más, cambios en los box y el Popurrí equivocado (monitor, 30/12).
+      const cierraMal = cierraUnDiaAbierto(textoFinal, hoy);
+      if (cierraMal) {
+        problemas.push(
+          `el ${diaCorto(cierraMal)} el local ABRE: el único día cerrado es el que figura en DÍAS ` +
+            'CERRADOS. No digas que ese día está cerrado, y si lo pidió para ese día, seguí con eso',
+        );
+      }
+      const cambiaElBox = !pideCambio(history) && ofreceCambioEnBox(textoFinal) !== null;
+      if (cambiaElBox) {
+        problemas.push(
+          'le ofreciste cambiar algo de un box, y los box vienen armados: no propongas cambios ni ' +
+            'preguntes qué producto sacar. Contestale lo que preguntó del box tal como viene',
+        );
+      }
+      if (confundePopurri(textoFinal, history)) {
+        problemas.push(
+          'ella habla del Box Popurrí NAVIDEÑO (el de los pan dulces y budines) y le contestaste con ' +
+            'el de desayuno. Hablale del Navideño, con lo que dice el catálogo de hoy',
+        );
+      }
       /*
         "BOX INTERACTIVO" ES EL BOX PAPÁ NOEL. La publicidad lo llama así y manda
         "¿Cuánto cuesta el box interactivo?". El 19/12 llegaron nueve en un rato y
@@ -1714,6 +1754,10 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       }
       if (problemas.length) {
         log('warn', `REVISIÓN OTRA VEZ MAL, SALE IGUAL (${toolContext.conversation.id}).`);
+        turn.bubbles = turn.bubbles
+          .map((b) => corregirCierraDeMas(corregirDiaDeLaSemana(b, hoy), hoy))
+          .map((b) => (cambiaElBox ? corregirCambioEnBox(b) : b))
+          .filter(Boolean);
       }
       /*
         EL ALIAS NO SALE SIN UN PEDIDO CARGADO.

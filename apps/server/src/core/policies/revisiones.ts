@@ -89,6 +89,34 @@ function resolver(dia: number, mes: number | null, hoy: string): Date | null {
   return d.getUTCDate() === dia ? d : null;
 }
 
+/*
+  "EL 3 DE ENERO (QUE ES SÁBADO) O EL 4 (DOMINGO)" (monitor, 30/12): el número va
+  adelante, y solo se miraba al revés. El 3 es domingo.
+*/
+const AL_REVES =
+  /\bel (\d{1,2})(?:\s+de\s+([a-z]+)|\s*\/\s*(\d{1,2}))?(?:\s*\(\s*(?:que\s+)?(?:(?:es|cae)\s+)?(?:un\s+)?|,?\s+que\s+(?:es|cae)\s+(?:un\s+)?)(domingo|lunes|martes|miercoles|jueves|viernes|sabado)\b/g;
+function alReves(t: string): { dicho: string; dia: number; mes: number | null; semana: string; fin: number }[] {
+  return [...t.matchAll(AL_REVES)].flatMap((m) => {
+    const mesNombre = m[2] ? MESES.indexOf(m[2]) : -1;
+    if (m[2] && mesNombre < 0) return [];
+    const mes = m[3] ? Number(m[3]) - 1 : mesNombre >= 0 ? mesNombre : null;
+    return [{ dicho: m[0], dia: Number(m[1]), mes, semana: m[4]!, fin: m.index + m[0].length }];
+  });
+}
+
+/** Último recurso para esa forma: el día de la semana que corresponde. */
+export function corregirDiaDeLaSemana(texto: string, hoy: string): string {
+  // Letra por letra, para que las posiciones sean las del original.
+  const t = [...texto].map((c) => sinTildes(c).padEnd(c.length, ' ').slice(0, c.length)).join('');
+  let s = texto;
+  for (const m of alReves(t).reverse()) {
+    const fecha = resolver(m.dia, m.mes, hoy);
+    if (!fecha || DIAS[fecha.getUTCDay()] === m.semana) continue;
+    s = s.slice(0, m.fin - m.semana.length) + fechaLegible(iso(fecha)).split(' ')[0] + s.slice(m.fin);
+  }
+  return s;
+}
+
 /**
  * Lo que está mal con las fechas del mensaje: un día de la semana que no
  * coincide con el número ("domingo 21" cuando el 21 es lunes), o "mañana" /
@@ -108,6 +136,12 @@ export function fechasMal(texto: string, hoy: string): string[] {
     if (!fecha) continue;
     const real = DIAS[fecha.getUTCDay()];
     if (real !== m[1]) mal.push(`"${m[0]}": el ${dia} es ${fechaLegible(iso(fecha)).split(' ')[0]}`);
+  }
+  for (const m of alReves(t)) {
+    const fecha = resolver(m.dia, m.mes, hoy);
+    if (fecha && DIAS[fecha.getUTCDay()] !== m.semana) {
+      mal.push(`"${m.dicho}": el ${m.dia} es ${fechaLegible(iso(fecha)).split(' ')[0]}`);
+    }
   }
   const relativo =
     /\b(hoy|manana)\s*(?:\(|,)?\s*(?:(?:domingo|lunes|martes|miercoles|jueves|viernes|sabado)\s+)?(\d{1,2})(?:\s*\/\s*(\d{1,2})|\s+de\s+([a-z]+))/g;

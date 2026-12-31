@@ -760,6 +760,23 @@ export function createRepositories() {
       return row !== null;
     },
 
+    /** El mensaje que la clienta citó al responder, recortado, o null si no está. */
+    async textoCitado(
+      conversationId: string,
+      channelMessageId: string,
+    ): Promise<{ de: 'local' | 'clienta'; texto: string } | null> {
+      const row = await one(
+        'SELECT direction, text FROM messages WHERE conversation_id = $1 AND channel_message_id = $2',
+        [conversationId, channelMessageId],
+      );
+      const texto = String(row?.text ?? '').replace(/\s+/g, ' ').trim();
+      if (!row || !texto) return null;
+      return {
+        de: row.direction === 'in' ? 'clienta' : 'local',
+        texto: texto.length > 220 ? `${texto.slice(0, 220)}…` : texto,
+      };
+    },
+
     async insert(
       m: Omit<StoredMessage, 'id' | 'createdAt'> & { id?: string; createdAt?: string },
     ): Promise<StoredMessage> {

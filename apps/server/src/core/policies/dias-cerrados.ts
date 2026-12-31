@@ -118,3 +118,65 @@ export function corregirDiaCerrado(texto: string, hoy: string = localToday()): s
     .join('')
     .trim();
 }
+
+/*
+  "EL 1 Y 2 DE ENERO EL LOCAL ESTÁ CERRADO" (monitor, 30/12). Cierra solo el 1:
+  a Arlene, que quería festejar el cumple, le sacó un día que sí se podía.
+*/
+const CIERRA = /\b(?:cerrad[oa]s?|cerramos|no abrimos|no abre|no atendemos|no trabajamos)\b/;
+const NUMEROS =
+  /(?<![\d$.,:/])(\d{1,2})(?:\s*(?:,|y|e|o|ni)\s*(?:el\s+)?(\d{1,2}))?(?:\s*(?:,|y|e|o|ni)\s*(?:el\s+)?(\d{1,2}))?\s+de\s+(enero|diciembre)\b/g;
+const CON_BARRA = /(?<![\d/])(\d{1,2})\/(0?1|12)(?![\d/])/g;
+
+/** Los días, de los próximos diez, que la oración da por cerrados y no lo están. */
+const cierraDeMas = (oracion: string, hoy: string): string[] => {
+  const o = plano(oracion);
+  // "El 1 cerramos y el 2 abrimos", "atendemos hasta las 16": ahí ya dice cuál abre.
+  if (!CIERRA.test(o) || /(?<!\bno )\b(?:abrimos|abre|abrir|atendemos|atendiendo|hasta las)\b/.test(o)) return [];
+  const dichos = new Set<string>();
+  for (const m of o.matchAll(NUMEROS)) {
+    for (const d of [m[1], m[2], m[3]]) if (d) dichos.add(`${m[4] === 'enero' ? '01' : '12'}-${d.padStart(2, '0')}`);
+  }
+  for (const m of o.matchAll(CON_BARRA)) dichos.add(`${m[2]!.padStart(2, '0')}-${m[1]!.padStart(2, '0')}`);
+  return Array.from({ length: 11 }, (_, i) => masDias(hoy, i)).filter((f) => dichos.has(f.slice(5)) && !esDiaCerrado(f));
+};
+
+/** El primer día que da por cerrado sin estarlo, o null. */
+export function cierraUnDiaAbierto(texto: string, hoy: string = localToday()): string | null {
+  for (const o of oraciones(texto)) {
+    const [f] = cierraDeMas(o, hoy);
+    if (f) return f;
+  }
+  return null;
+}
+
+/** Último recurso: la oración dice qué día cierra de verdad y cuál abre. */
+export function corregirCierraDeMas(texto: string, hoy: string = localToday()): string {
+  return oraciones(texto)
+    .map((o, k) => {
+      const de = k % 2 ? [] : cierraDeMas(o, hoy);
+      if (!de.length) return o;
+      const cierra = DIAS_CERRADOS.filter((f) => f >= hoy);
+      return (
+        (cierra.length ? `Cerramos solo el ${cierra.map(diaCorto).join(' y el ')}. ` : '') +
+        `El ${de.map(diaCorto).join(' y el ')} abrimos.`
+      );
+    })
+    .join('')
+    .trim();
+}
+
+/** El día de mañana, si el último mensaje con el alias dijo que el pedido era para mañana. */
+export function diaDichoConElAlias(
+  charla: { direction: string; text: string; createdAt: string }[],
+  alias: string | null | undefined,
+  hoy: string,
+): string | null {
+  const a = alias?.trim().toLowerCase();
+  if (!a) return null;
+  const m = [...charla].reverse().find((x) => x.direction === 'out' && (x.text ?? '').toLowerCase().includes(a));
+  if (!m || Date.now() - Date.parse(m.createdAt) > 12 * 3_600_000) return null;
+  const manana = masDias(hoy, 1);
+  const o = plano(m.text);
+  return nombra(o, manana, hoy) && !/\bhoy\b/.test(o) ? manana : null;
+}

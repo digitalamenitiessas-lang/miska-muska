@@ -273,7 +273,10 @@ const desdeElSabor = (l: string, sabor: RegExp): number => {
 };
 
 /** El texto con los precios de los pan dulces bien, o null si no había nada mal. */
-export function corregirPreciosPanDulce(texto: string, products: Pick<Product, 'name' | 'price'>[]): string | null {
+export function corregirPreciosPanDulce(
+  texto: string,
+  products: (Pick<Product, 'name' | 'price'> & { availableToday?: boolean })[],
+): string | null {
   if (!/\bpan(?:es)? dulces?\b/.test(plano(texto))) return null;
   const precio = (sabor: RegExp, t: string): number | undefined =>
     products.find((p) => esPanDulce(p) && sabor.test(plano(p.name)) && plano(p.name).includes(`1/${t} kg`))?.price;
@@ -323,7 +326,14 @@ export function corregirPreciosPanDulce(texto: string, products: Pick<Product, '
     if (alcance.length < 2 || distintos.length !== 1) return l;
     const s = distintos[0]!;
     const nombre = products.find((p) => esPanDulce(p) && s.test(plano(p.name)))!.name.replace(/^pan dulce (?:relleno )?(?:de )?/i, '').replace(/\s*1\/[24] kg$/i, '');
-    const suyos = tamanios.map((m) => `1/${m[1]} kg ${pesos(precio(s, m[1]!)!)}`).join(' · ');
+    // Apagado es agotado (Sofi, 30/12): esta aclaración le ofreció a Kary el de 1/2 kg, que no había.
+    const sinStock = (t: string): boolean =>
+      products.some(
+        (p) => esPanDulce(p) && s.test(plano(p.name)) && plano(p.name).includes(`1/${t} kg`) && p.availableToday === false,
+      );
+    const suyos = tamanios
+      .map((m) => `1/${m[1]} kg ${sinStock(m[1]!) ? 'agotado' : pesos(precio(s, m[1]!)!)}`)
+      .join(' · ');
     cambio = true;
     const [, cuerpo, cierre] = l.trimEnd().match(/^(.*?)(:?)$/)!;
     return `${cuerpo} (el de ${nombre}: ${suyos})${cierre}`;

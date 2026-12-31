@@ -64,6 +64,15 @@ export async function ingest(
 
   const text = describeInbound(inbound.content);
 
+  /*
+    QUÉ MENSAJE MARCÓ (monitor, 30/12). Camila respondió sobre la foto del
+    Popurrí "este box quiero" y el bot, que no veía la marca, le cobró el
+    Degustación. WhatsApp manda el id del mensaje citado: se guarda su texto.
+  */
+  const cita = inbound.replyToChannelMessageId
+    ? await repos.messages.textoCitado(conversation.id, inbound.replyToChannelMessageId)
+    : null;
+
   let stored: StoredMessage;
   try {
     stored = await repos.messages.insert({
@@ -74,7 +83,7 @@ export async function ingest(
       author: 'human',
       contentKind: inbound.content.kind,
       text,
-      payload: inbound.content,
+      payload: cita ? { ...inbound.content, cita } : inbound.content,
       intent: null,
       handler: null,
       latencyMs: null,

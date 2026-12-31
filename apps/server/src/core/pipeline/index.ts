@@ -17,6 +17,7 @@
  * `core/` no importa nada de `channels/`: el adapter llega por inyección.
  */
 
+import { diaDichoConElAlias } from '../policies/dias-cerrados.js';
 import { fechaLegible } from '../policies/revisiones.js';
 import type { ChannelAdapter } from '../types/channel.js';
 import type { Repositories } from '../store/repositories.js';
@@ -1593,9 +1594,13 @@ export class Pipeline {
           // Lo mismo si es para hoy pero más tarde: un box del 23 "de 14 a 21" pagado
           // a las 10 no se arma "en unos minutos" (monitor, 23/12).
           const masTarde = franjaDeMasTarde(sinCobrar.deliveryTime, localHour());
+          // Cambió de box y de día y el pedido cargado quedó con lo viejo (30/12, Camila):
+          // vale el día que se le dijo al pasarle el alias.
+          const fechaDelPedido =
+            diaDichoConElAlias(history, settings.transferAlias, localToday()) ?? sinCobrar.deliveryDate;
           contenido.text =
-            sinCobrar.deliveryDate && sinCobrar.deliveryDate > localToday()
-              ? `Recibido 🙌🏼 Tu pedido quedó para el ${fechaLegible(sinCobrar.deliveryDate)}. ` +
+            fechaDelPedido && fechaDelPedido > localToday()
+              ? `Recibido 🙌🏼 Tu pedido quedó para el ${fechaLegible(fechaDelPedido)}. ` +
                 'Apenas confirmemos la transferencia te escribimos 🩷'
               : masTarde
                 ? `Recibido 🙌🏼 Tu pedido quedó para hoy ${masTarde}. ` +
