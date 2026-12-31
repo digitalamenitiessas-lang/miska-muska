@@ -40,7 +40,8 @@ export function avisoHorarioEspecial(hoy: string = localToday()): string | null 
         'Ese día no valen el corte del mediodía ni las 21:30: no hay retiros ni envíos después de ' +
         `las ${h.cierra / 60}. ` +
         (f === hoy
-          ? `Lo que ya estaba encargado se retira ${h.retiro.texto}; lo que se compra hoy, hasta el cierre.`
+          ? `Lo que ya estaba encargado y los BOX NAVIDEÑOS (Degustación y Popurrí Navideño), aunque los pidan hoy, se ` +
+            `retiran ${h.retiro.texto}, nunca "hasta las ${h.cierra / 60}"; lo demás que se compra hoy, hasta el cierre.`
           : `LO QUE SE ENCARGA PARA ESE DÍA SE RETIRA ${h.retiro.texto.toUpperCase()} (o lo busca un Uber en ese ` +
             'horario). No preguntes a qué hora viene: decile esa franja. Si pide otra hora, decile el horario de retiro.')
       );
@@ -70,7 +71,7 @@ function horas(o: string): number[] {
   };
   for (const m of o.matchAll(/(?<![\d/$.,])(\d{1,2}):([0-5]\d)(?!\d)/g)) pon(m[1], m[2], o.slice(m.index! + m[0].length));
   for (const m of o.matchAll(/\ba las (\d{1,2})(?![\d:.,/])/g)) pon(m[1], undefined, o.slice(m.index! + m[0].length));
-  for (const m of o.matchAll(/\bhasta las (\d{1,2})(?![\d:.,/])/g)) pon(m[1], undefined, o.slice(m.index! + m[0].length));
+  for (const m of o.matchAll(/\b(?:hasta|antes de) las (\d{1,2})(?![\d:.,/])/g)) pon(m[1], undefined, o.slice(m.index! + m[0].length));
   for (const m of o.matchAll(/(?<![\d/$.,:])(\d{1,2})\s*(?:hs|horas)\b/g)) pon(m[1], undefined, o.slice(m.index! + m[0].length));
   for (const m of o.matchAll(/\bde (?:las )?\d{1,2}(?::\d{2})? a (?:las )?(\d{1,2})(?![\d:.,/])/g)) {
     pon(m[1], undefined, o.slice(m.index! + m[0].length));
@@ -115,6 +116,25 @@ const arranques = (o: string): number[] =>
     .filter((m) => Number(m[1]) <= 23)
     .map((m) => Number(m[1]) * 60 + Number(m[2] ?? 0));
 
+/*
+  UN BOX NAVIDEÑO PEDIDO EL MISMO 31 TAMBIÉN SE RETIRA DE 11 A 16 (monitor,
+  31/12). A Sabri, por un Degustación, le dijo "tenés hasta las 18 hs para
+  retirarlo". Hasta el cierre es lo del mostrador.
+*/
+const BOX_NAVIDENO = /\bdegustaci|\bpopurr?i navide|\bbox(?:es)? navide/;
+const OTRO_PRODUCTO = /\bpan(?:es)? dulces?\b|\bbudin|\bcookies?\b|\bbrownies?\b|\btortas?\b|\balfajor|\bdesayuno|\bmuffin|\bpopurr?i\b|\brequete/;
+
+/** ¿Se está hablando de un box navideño? Manda el mensaje; si no nombra nada, lo último que se nombró. */
+export function hablaDeBoxNavideno(mensaje: string, anteriores: string[]): boolean {
+  for (const t of [mensaje, ...[...anteriores].reverse()].map(plano)) {
+    if (BOX_NAVIDENO.test(t)) return true;
+    if (OTRO_PRODUCTO.test(t)) return false;
+  }
+  return false;
+}
+/** "A las 08:00 alguien del local te confirma": es cuándo le contestan, no cuándo retira. */
+const LE_CONTESTAN = /\bconfirm|\bte lo tom|\bse lo tom|\bcomunic|\bescrib|\bavis/;
+
 interface Mala {
   fecha: string;
   retiro: boolean;
@@ -124,11 +144,12 @@ interface Mala {
  * Las oraciones que dan para ese día una hora en la que ya cerró. El día se
  * arrastra: "Lo retirás el jueves 31.\nDe 16:00 a 21:30" también está mal.
  */
-function malas(texto: string, hoy: string): Map<number, Mala> {
+function malas(texto: string, hoy: string, boxHoy = false): Map<number, Mala> {
   const salen = new Map<number, Mala>();
   const vigentes = Object.keys(HORARIOS_ESPECIALES).filter((f) => f >= hoy);
   if (!vigentes.length) return salen;
-  let enTema: string | null = null;
+  // Con un box navideño, "tenés hasta las 18 para retirarlo" es hoy aunque no diga el día.
+  let enTema: string | null = boxHoy && vigentes.includes(hoy) ? hoy : null;
   let retirando = false;
   oraciones(texto).forEach((cruda, k) => {
     if (k % 2) return;
@@ -141,7 +162,8 @@ function malas(texto: string, hoy: string): Map<number, Mala> {
     const h = HORARIOS_ESPECIALES[enTema];
     if (RETIRA.test(o)) retirando = true;
     // Lo encargado de antes se retira en su franja; el mismo día vale hasta el cierre.
-    const retiro = enTema !== hoy && retirando && (RETIRA.test(o) || !ABRE.test(o));
+    const deBox = boxHoy && (BOX_NAVIDENO.test(o) || !OTRO_PRODUCTO.test(o)) && (RETIRA.test(o) || !LE_CONTESTAN.test(o));
+    const retiro = (enTema !== hoy || deBox) && retirando && (RETIRA.test(o) || !ABRE.test(o));
     const dichas = horas(o);
     const mal =
       dichas.some((x) => x > h.cierra) ||
@@ -170,14 +192,14 @@ interface Tramo {
 }
 
 const RANGO = String.raw`(?:de|desde) (?:las )?\d{1,2}(?::\d{2})?(?: ?hs)? (?:a|hasta) (?:las )?\d{1,2}(?::\d{2})?(?: ?hs\b)?`;
-const HORA_DICHA = new RegExp(`\\b${RANGO}(?:,? (?:y|o) ${RANGO})?|\\b(?:a|hasta|desde) las \\d{1,2}(?::\\d{2})?(?: ?hs\\b)?`);
+const HORA_DICHA = new RegExp(`\\b${RANGO}(?:,? (?:y|o) ${RANGO})?|\\b(?:a|hasta|desde|antes de) las \\d{1,2}(?::\\d{2})?(?: ?hs\\b)?`);
 const ALGUN_DIA = new RegExp(
   `\\b(${DIA})\\b(?: (\\d{1,2})(?![\\d:]))?|(?<![\\d/$.,:])(\\d{1,2})(?!\\d|[:.]\\d|,\\d|\\s*(?:hs|horas|kg|min|porc|cuotas|%))|` +
     '\\b(hoy)\\b|(?<!\\b(?:la|de|esta|pasado)\\s)\\b(manana)\\b|\\b((?:ano nuevo|fin de ano))\\b',
   'g',
 );
 
-function tramosMalos(cruda: string, hoy: string): Tramo[] {
+function tramosMalos(cruda: string, hoy: string, boxHoy = false): Tramo[] {
   const o = plano(cruda);
   // Los índices se usan sobre la oración con acentos: si no coinciden, no se toca.
   if (o.length !== cruda.length) return [];
@@ -212,7 +234,7 @@ function tramosMalos(cruda: string, hoy: string): Tramo[] {
       const ultimo = (r: RegExp) => [...antes.matchAll(new RegExp(r.source, 'g'))].at(-1)?.index ?? -1;
       const retira = ultimo(RETIRA);
       const abre = ultimo(ABRE);
-      const retiro = fecha !== hoy && (retira > abre || (abre < 0 && RETIRA.test(o)));
+      const retiro = (fecha !== hoy || boxHoy) && (retira > abre || (abre < 0 && RETIRA.test(o)));
       const dichas = [...hora[0].matchAll(/(\d{1,2})(?::(\d{2}))?/g)].map((m) => Number(m[1]) * 60 + Number(m[2] ?? 0));
       if (!dichas.some((x) => x > h.cierra || (retiro && (x < h.retiro.desde || x > h.retiro.hasta)))) return;
       const previo = dias[k - 1];
@@ -223,8 +245,8 @@ function tramosMalos(cruda: string, hoy: string): Tramo[] {
   return salen;
 }
 
-const corregirTramos = (cruda: string, hoy: string): string =>
-  tramosMalos(cruda, hoy)
+const corregirTramos = (cruda: string, hoy: string, boxHoy = false): string =>
+  tramosMalos(cruda, hoy, boxHoy)
     .sort((a, b) => b.desde - a.desde)
     .reduce((t, m) => {
       const h = HORARIOS_ESPECIALES[m.fecha];
@@ -235,21 +257,21 @@ const corregirTramos = (cruda: string, hoy: string): string =>
     }, cruda);
 
 /** La fecha para la que el mensaje da una hora con el local ya cerrado, o null. */
-export const horaFueraDelEspecial = (texto: string, hoy: string = localToday()): string | null =>
-  [...malas(texto, hoy).values()][0]?.fecha ??
-  oraciones(texto).flatMap((o) => tramosMalos(o, hoy))[0]?.fecha ??
+export const horaFueraDelEspecial = (texto: string, hoy: string = localToday(), boxHoy = false): string | null =>
+  [...malas(texto, hoy, boxHoy).values()][0]?.fecha ??
+  oraciones(texto).flatMap((o) => tramosMalos(o, hoy, boxHoy))[0]?.fecha ??
   null;
 
 const HORARIO_COMUN =
   /de (?:las )?8(?::00)?(?: ?hs)? a (?:las )?13:30(?: ?hs)?,?(?: (?:y|o|u))?(?: de)? (?:las )?16(?::00)?(?: ?hs)? a (?:las )?21:30(?: ?hs\b\.?)?/gi;
 
 /** Pone el horario de ese día; el resto del mensaje no se toca. */
-export function corregirHoraEspecial(texto: string, hoy: string = localToday()): string {
-  const mal = malas(texto, hoy);
+export function corregirHoraEspecial(texto: string, hoy: string = localToday(), boxHoy = false): string {
+  const mal = malas(texto, hoy, boxHoy);
   return oraciones(texto)
     .map((o, k) => {
       const m = mal.get(k);
-      if (!m) return corregirTramos(o, hoy);
+      if (!m) return corregirTramos(o, hoy, boxHoy);
       const h = HORARIOS_ESPECIALES[m.fecha];
       const cambiada = o.replace(HORARIO_COMUN, m.retiro ? h.retiro.texto : h.texto);
       if (cambiada !== o && !horas(plano(cambiada)).some((x) => x > h.cierra)) return cambiada;

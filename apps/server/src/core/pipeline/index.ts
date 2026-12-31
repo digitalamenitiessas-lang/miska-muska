@@ -49,7 +49,8 @@ import { agotadosConPrecio, preciosQueNoCoinciden } from '../policies/precios.js
 import { diceQueQuedoReservado, llegoComprobante } from '../policies/comprobantes.js';
 import { yaLoDijo } from '../policies/repeticion.js';
 import { fotosDeBoxQueFaltan, precioDelDegustacion } from '../policies/fotos-de-box.js';
-import { avisaQueLlego, AVISO_DE_LLEGADA, RESPUESTA_A_LA_LLEGADA } from '../policies/llegadas.js';
+import { avisaQueLlego, AVISO_DE_LLEGADA, conFotoPegada, RESPUESTA_A_LA_LLEGADA } from '../policies/llegadas.js';
+import { preguntaPorUnProducto } from '../policies/foto-de-producto.js';
 import { yaDijeronQueEstaListo } from '../policies/listo.js';
 import {
   comprometeEncargo,
@@ -205,6 +206,8 @@ interface SendOptions {
 
 /** Media hora entre intentos de rescate en la misma charla. */
 const REINTENTO_DE_CARGA_MS = 30 * 60 * 1000;
+/** Cuánto vale un alias ya dicho para tomar una foto como comprobante. */
+const ALIAS_VIGENTE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * Cuánto para atrás mira el arranque. Un reinicio tarda segundos y uno del
@@ -417,6 +420,8 @@ export class Pipeline {
   async #avisarSiLlego(conversation: Conversation, stored: StoredMessage): Promise<void> {
     if (stored.contentKind !== 'text' || !avisaQueLlego(stored.text)) return;
     try {
+      const recientes = await this.#repos.messages.history(conversation.id, 8);
+      if (!avisaQueLlego(stored.text, conFotoPegada(recientes, stored.createdAt))) return;
       /*
         No se pisa una alerta que ya está encendida por otra cosa: si hay una
         consulta abierta o un comprobante sin confirmar, ese motivo importa
@@ -570,6 +575,8 @@ export class Pipeline {
     const contenido = stored.payload as InboundContent | null;
     // Un audio no es un comprobante, y un sticker menos.
     if (!contenido || (contenido.kind !== 'image' && contenido.kind !== 'document')) return;
+    // "[foto de un box] De este tenés?" (Nano, 30/12) no es una transferencia.
+    if (preguntaPorUnProducto(stored.text)) return;
 
     try {
       /*
@@ -800,8 +807,13 @@ export class Pipeline {
     const corte = previos.findIndex((m) => m.id === hastaMensajeId);
     const anteriores = corte >= 0 ? previos.slice(0, corte) : previos;
 
+    // Un alias de hace meses no cobra nada (Nano, 30/12). En 120 días, casi todos los comprobantes llegan en la hora.
+    const desde = Date.now() - ALIAS_VIGENTE_MS;
     return anteriores.some(
-      (m) => m.direction === 'out' && alias.some((a) => m.text.toLowerCase().includes(a)),
+      (m) =>
+        m.direction === 'out' &&
+        Date.parse(m.createdAt) >= desde &&
+        alias.some((a) => m.text.toLowerCase().includes(a)),
     );
   }
 
@@ -1790,7 +1802,7 @@ export class Pipeline {
       if (
         ultimoEntrante.contentKind === 'text' &&
         ultimoEntrante.text.trim().length <= 120 &&
-        avisaQueLlego(ultimoEntrante.text)
+        avisaQueLlego(ultimoEntrante.text, conFotoPegada(history, ultimoEntrante.createdAt))
       ) {
         log('info', `Avisaron que llegó el chofer (${conversationId}): respuesta fija.`);
         contenido.text = RESPUESTA_A_LA_LLEGADA;

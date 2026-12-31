@@ -84,7 +84,8 @@ import {
   sacarCualquierOtraFecha,
 } from '../policies/pan-dulce.js';
 import {
-  FRASE_ANIO_NUEVO,
+  RETIRO_ANIO_NUEVO,
+  fraseAnioNuevo,
   corregirAnioNuevo,
   eligioEl31,
   loQuiereParaAnioNuevo,
@@ -95,7 +96,7 @@ import {
 } from '../policies/anio-nuevo.js';
 import { elComprobanteEntroRecien } from '../policies/cookies.js';
 import { agotadosQueNombra, fraseDeAgotado, muestraLosDosPopurri, ponerAntesDeLaPregunta, popurriSinDefinir, preguntaPopurri, sugerirAlternativas, yaLoCompro } from '../policies/box-popurri.js';
-import { corregirHoraEspecial, horaFueraDelEspecial, horarioEspecial } from '../policies/horario-especial.js';
+import { corregirHoraEspecial, hablaDeBoxNavideno, horaFueraDelEspecial, horarioEspecial } from '../policies/horario-especial.js';
 import { confundePopurri, corregirCambioEnBox, ofreceCambioEnBox, pideCambio } from '../policies/cambios-en-box.js';
 import {
   cierraUnDiaAbierto,
@@ -417,7 +418,10 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
     : null;
   toolContext.popurriSinDefinir = preguntaCualPopurri !== null;
   toolContext.paraAnioNuevo =
-    rigeAnioNuevo(localToday()) && loQuiereParaAnioNuevo(history) && !eligioEl31(history);
+    rigeAnioNuevo(localToday()) &&
+    localToday() <= RETIRO_ANIO_NUEVO &&
+    loQuiereParaAnioNuevo(history) &&
+    !eligioEl31(history);
   const model = settings.model || config.openrouter.model;
 
   if (config.dryRun || !config.openrouter.apiKey) {
@@ -972,9 +976,10 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
           role: 'user',
           content:
             `[nota del sistema] Ese mensaje NO se mandó por esta parte: "${fiestasMal.slice(0, 140)}". ` +
-            'La Navidad ya pasó: no nombres el 23 ni el 24 ni digas "para Navidad". Un box navideño apagado ' +
+            `La Navidad ya pasó: no nombres el 23 ni el 24${localToday() > RETIRO_ANIO_NUEVO ? ' ni el 30, que fue ayer,' : ''} ni digas "para Navidad". ` +
+            'Un box navideño apagado ' +
             'en el catálogo está agotado; los encendidos y los budines rellenos se encargan para el día que ' +
-            `necesite. ${estadoPanDulce(dailyContext.products, localToday())} Lo que es PARA AÑO NUEVO se retira ${FRASE_ANIO_NUEVO}. Escribilo de nuevo con eso. ` +
+            `necesite. ${estadoPanDulce(dailyContext.products, localToday())} Lo que es PARA AÑO NUEVO se retira ${fraseAnioNuevo(localToday())}. Escribilo de nuevo con eso, sin sacar lo demás (si decía cómo es el envío, dejalo). ` +
             'Para el cliente es tu primer mensaje: no pidas disculpas ni menciones esta nota.',
         });
         continue;
@@ -1120,9 +1125,10 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
         21:30, está en toda la ficha y le gana al del día: se rehace, y si vuelve
         se corrige solo. Ver policies/horario-especial.ts.
       */
+      const boxHoy = hablaDeBoxNavideno(turn.bubbles.join('\n'), history.slice(-10).map((m) => m.text ?? ''));
       const fueraEspecial = toolContext.excepcionHorario23
         ? null
-        : horaFueraDelEspecial(turn.bubbles.join('\n'));
+        : horaFueraDelEspecial(turn.bubbles.join('\n'), localToday(), boxHoy);
       if (fueraEspecial && !horaEspecialRehecha && round < MAX_TOOL_ROUNDS - 1) {
         horaEspecialRehecha = true;
         log('warn', `HORA FUERA DEL HORARIO ESPECIAL (${fueraEspecial}), SE REHACE (${toolContext.conversation.id}).`);
@@ -1132,14 +1138,14 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
           content:
             `[nota del sistema] Ese mensaje NO se mandó: el ${diaCorto(fueraEspecial)} el local abre ` +
             `${horarioEspecial(fueraEspecial)!.texto}, de corrido, y lo que se encarga ` +
-            `para ese día se retira ${horarioEspecial(fueraEspecial)!.retiro.texto}. Diste otra hora. ` +
+            `para ese día (y los box navideños, aunque los pidan hoy) se retira ${horarioEspecial(fueraEspecial)!.retiro.texto}. Diste otra hora. ` +
             'Escribilo de nuevo con el que corresponda. Para el cliente es tu primer mensaje: no menciones esta nota.',
         });
         continue;
       }
       if (fueraEspecial) {
         log('warn', `HORA FUERA DEL HORARIO ESPECIAL OTRA VEZ, SE CORRIGE (${toolContext.conversation.id}).`);
-        turn.bubbles = turn.bubbles.map((b) => corregirHoraEspecial(b)).filter(Boolean);
+        turn.bubbles = turn.bubbles.map((b) => corregirHoraEspecial(b, localToday(), boxHoy)).filter(Boolean);
       }
       /*
         "COMBOS NO MANEJAMOS" (monitor, 23/12). Para la gente un combo es un box:
@@ -1691,8 +1697,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       ) {
         problemas.push(
           'le preguntaste a qué hora lo retira, y eso no se pregunta: el local no necesita una ' +
-            'hora exacta. Decile el horario en que puede pasar ese día (el 23 de 14 a 21 hs, el ' +
-            '24 de 11 a 16 hs, el Popurrí Navideño de 9 a 16) y seguí: pedí los datos que falten, o si ya están, cargá el ' +
+            'hora exacta. Decile el horario en que puede pasar ese día (el jueves 31 de 11 a 16 hs) y seguí: pedí los datos que falten, o si ya están, cargá el ' +
             'pedido y pasá el alias',
         );
       }

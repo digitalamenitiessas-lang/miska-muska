@@ -116,9 +116,34 @@ export const RESPUESTA_A_LA_LLEGADA =
   'Si podés, avisale que se acerque a la ventanita de Miska Muska y pregunte por tu ' +
   'nombre, así lo tiene enseguida 🩷';
 
+/*
+  "AHÍ ESTÁ" DESPUÉS DE UNA FOTO ES EL COMPROBANTE (monitor, 30/12). Cami mandó
+  la transferencia, escribió "Ahí está" y le salió "ya salimos a entregárselo",
+  con un box para el día siguiente. En 120 días, el "ahí está" pelado viene casi
+  siempre pegado a una foto. "Ahí está afuera" o "ahí está el Uber" siguen igual.
+*/
+const AHI_ESTA_SOLO = /^(?:(?:listo|bueno|si|dale|ok) )*ahi estan?(?: (?:amor|gordi\w*|genia|hermosa|linda|bella))?$/;
+const PEGADO_MS = 3 * 60_000;
+
+interface Entrante {
+  direction: string;
+  contentKind: string;
+  createdAt: string;
+}
+
+/** ¿Mandó una foto o un archivo en los tres minutos de alrededor? */
+export const conFotoPegada = (charla: Entrante[], cuando: string): boolean =>
+  charla.some(
+    (m) =>
+      m.direction === 'in' &&
+      (m.contentKind === 'image' || m.contentKind === 'document') &&
+      Math.abs(Date.parse(cuando) - Date.parse(m.createdAt)) <= PEGADO_MS,
+  );
+
 /** ¿Este mensaje avisa que hay alguien esperando en la puerta? */
-export function avisaQueLlego(texto: string): boolean {
+export function avisaQueLlego(texto: string, fotoPegada = false): boolean {
   const p = plano(texto);
+  if (fotoPegada && AHI_ESTA_SOLO.test(p.replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim())) return false;
   if (NO_ES.some((r) => r.test(p))) return false;
   return ESTA_ESPERANDO.some((r) => r.test(p));
 }

@@ -586,7 +586,7 @@ const productView = (p: Product) => ({
     : !p.availableToday && rigeAnioNuevo(localToday()) && esDeNavidad(p)
     ? esPanDulce(p)
       ? `Hoy no hay. Decilo así: ${sinPanDulceHoy(localToday())}. Se cobra directo.`
-      : 'Hoy no hay, pero SÍ se encarga y se cobra directo para el día que necesite. Para año nuevo se retira el 30 de 14 a 21 hs.'
+      : 'Hoy no hay, pero SÍ se encarga y se cobra directo para el día que necesite. Para año nuevo se retira hoy 31 de 11 a 16 hs, si lo hay.'
     : (p.notes ?? undefined),
 });
 
@@ -1420,7 +1420,11 @@ export async function executeTool(
         */
         const especial = horarioEspecial(draft.deliveryDate);
         if (!ctx.forzado && !ctx.excepcionHorario23 && especial) {
-          const retira = modalidad !== 'cadete-miska' && draft.deliveryDate! > localToday();
+          // Un box navideño pedido el mismo 31 también va de 11 a 16 (Sabri, 31/12).
+          const retira =
+            modalidad !== 'cadete-miska' &&
+            (draft.deliveryDate! > localToday() ||
+              items.some((i) => esBoxDel23(productsById.get(i.productId ?? ''))));
           const franja = franjaEspecial(draft.deliveryDate, draft.deliveryTime, retira);
           if (franja.tarde) {
             log('warn', `PEDIDO DESPUÉS DEL CIERRE: ${draft.deliveryDate} ${draft.deliveryTime} (${ctx.conversation.id})`);

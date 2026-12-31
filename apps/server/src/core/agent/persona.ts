@@ -701,7 +701,7 @@ export function buildDailyContext(input: DailyContextInput): string {
         : esPanDulce(p) && localToday() <= '2026-12-31'
           ? ` [hoy no hay; decilo así: ${sinPanDulceHoy(localToday())}]`
         : rigeAnioNuevo(localToday()) && esDeNavidad(p)
-          ? ' [hoy no hay; SÍ se encarga y se cobra directo para el día que necesite, sin consultar. Para año nuevo: el 30 de 14 a 21 hs]'
+          ? ' [hoy no hay; SÍ se encarga y se cobra directo para el día que necesite, sin consultar. Para año nuevo: hoy 31 de 11 a 16 hs, si lo hay]'
         : faltaLaFruta(p)
         ? ' [no hay frutillas por temporada: NO se ofrece ni se encarga para ninguna fecha]'
         : seEncargaConAnticipacion(p.category)
