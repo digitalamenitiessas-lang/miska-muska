@@ -100,7 +100,7 @@ export function retiroMalDeAnioNuevo(texto: string, hoy: string): string | null 
 
 const POPURRI_NAVIDENO = /\bpopurr?i navide/;
 const NO_HAY =
-  /se (?:nos )?agoto|agotad|\bno (?:nos |te )?(?:hay|queda|quedan|quedo|tenemos)\b|sin stock|no se (?:encarga|toma)/;
+  /se (?:nos )?agoto|agotad|\bno (?:nos |te )?(?:hay|queda|quedan|quedo|tenemos)\b|sin stock|no se (?:encarga|toma)\b(?! (?:con )?(?:una )?(?:sena|reserva|efectivo))/;
 
 /** "Del Popurrí no tenemos envío con cadete" habla del envío, no del stock (Nano, 30/12): no cuenta. */
 const SIN_ENVIO = /\bno (?:\S+ ){0,3}(?:envios?|cadetes?|delivery)\b/g;

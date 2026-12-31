@@ -2231,6 +2231,20 @@ export class Pipeline {
     }
 
     const cargado = toolContext.effects.createdOrder;
+    if (cargado?.deliveryMode === 'cadete-miska' && cargado.deliveryDate !== localToday() && !toolContext.envioConfirmado) {
+      await repos.conversations.setAttention(
+        conversationId,
+        true,
+        `[envio] El bot tomó el pedido ${cargado.number} con nuestro cadete para el ${cargado.deliveryDate ?? 'día a confirmar'}` +
+          `${cargado.deliveryTime ? ` (${cargado.deliveryTime})` : ''}. Confirmá que hay cadete y ` +
+          'pasale el costo del envío a su zona, el total y el alias: el bot NO le pidió la ' +
+          'transferencia todavía.',
+      );
+      const marcado = await repos.conversations.get(conversationId);
+      if (marcado) bus.emit({ type: 'conversation', conversation: marcado });
+      log('info', `Envío propio para otro día en el pedido ${cargado.number}: avisado al local.`);
+      alertaDeGuarda = true;
+    }
     if (cargado?.deliveryMode === 'cadete-miska' && cargado.deliveryDate === localToday()) {
       await repos.conversations.setAttention(
         conversationId,

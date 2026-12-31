@@ -107,6 +107,11 @@ export interface ToolContext {
    */
   fechaQueDijo?: { fecha: string; cita: string } | null;
   fechaAvisada?: boolean;
+  /** Cuántos box dijo la clienta que quería. Ver policies/errores-del-31.ts. */
+  cantidadQueDijo?: { cantidad: number; cita: string } | null;
+  cantidadAvisada?: boolean;
+  /** Alguien del local ya habló del envío en esta charla. */
+  envioConfirmado?: boolean;
   /** Lo quiere para año nuevo y no eligió el 31 a propósito: se retira el 30. Ver policies/anio-nuevo.ts. */
   paraAnioNuevo?: boolean;
   /** Pidió "box popurrí" y no se sabe cuál de los dos: ver policies/box-popurri.ts. */
@@ -1453,6 +1458,15 @@ export async function executeTool(
           modelo ve lo que escribió. Si después eligió otra (le preguntaron y
           dijo que sí), vuelve a llamar con esa y pasa.
         */
+        // "2 de enero" cargado con el año que termina: es el mismo día, se corrige solo.
+        if (
+          ctx.fechaQueDijo &&
+          draft.deliveryDate &&
+          draft.deliveryDate < localToday() &&
+          draft.deliveryDate.slice(5) === ctx.fechaQueDijo.fecha.slice(5)
+        ) {
+          draft.deliveryDate = ctx.fechaQueDijo.fecha;
+        }
         if (
           !ctx.forzado &&
           !ctx.fechaAvisada &&
@@ -1474,6 +1488,28 @@ export async function executeTool(
               `"${ctx.fechaQueDijo.cita}", que es el ${ctx.fechaQueDijo.fecha}. Cargalo con la fecha ` +
               'que ella escribió. Solo si después ella eligió otra fecha en la charla, volvé a ' +
               'llamar con esa.',
+          };
+        }
+
+        // "Te puedo dejar abonado 2?" y se cargó uno (31/12). Una sola vez, como la fecha.
+        const losBox = items.filter((i) => /\bbox\b/i.test(i.description));
+        const cuantosBox = losBox.reduce((n, i) => n + i.quantity, 0);
+        if (
+          !ctx.forzado &&
+          !ctx.cantidadAvisada &&
+          ctx.cantidadQueDijo &&
+          cuantosBox === 1 &&
+          ctx.cantidadQueDijo.cantidad > 1
+        ) {
+          ctx.cantidadAvisada = true;
+          log('warn', `CANTIDAD DISTINTA A LA QUE DIJO LA CLIENTA: 1 vs ${ctx.cantidadQueDijo.cantidad} (${ctx.conversation.id})`);
+          return {
+            ok: false,
+            error:
+              `No cargué el pedido: pusiste 1 box y la clienta escribió "${ctx.cantidadQueDijo.cita}". ` +
+              `Si son ${ctx.cantidadQueDijo.cantidad}, llamá AHORA de nuevo con esa cantidad, sin preguntárselo ` +
+              'otra vez, y pasale el total de todos. ' +
+              'Si eso era de otra cosa o después lo cambió, volvé a llamar igual.',
           };
         }
 
@@ -2195,7 +2231,9 @@ export async function executeTool(
         */
         const envioNuestro = draft.deliveryMode === 'cadete-miska';
         const envioNuestroHoy = envioNuestro && entrega === localToday();
-        const cobrarDespues = apuradoParaHoy || envioNuestroHoy;
+        // Desde el 31/12, para cualquier día: el alias va cuando el local confirmó el envío.
+        const envioAConfirmar = envioNuestro && !ctx.envioConfirmado;
+        const cobrarDespues = apuradoParaHoy || envioNuestroHoy || envioAConfirmar;
 
         return {
           ok: true,
@@ -2241,6 +2279,16 @@ export async function executeTool(
                     'la dirección de entrega (no la de quien escribe), y que apenas te confirman le ' +
                     'pasás el total con el envío. No le ' +
                     'pidas la transferencia todavía.',
+                }
+              : {}),
+            ...(envioAConfirmar && !envioNuestroHoy
+              ? {
+                  pendiente_de_confirmacion: true,
+                  instruccion_envio:
+                    'EL ENVÍO CON NUESTRO CADETE NO SE LO ASEGURES. Si hay cadete ese día y cuánto ' +
+                    'sale hasta su dirección lo sabe el local. Ya le avisé. Decile que lo chequeás y ' +
+                    'que apenas te confirman le pasás el total con el envío. No le pidas la ' +
+                    'transferencia todavía.',
                 }
               : {}),
             ...(envioNuestro

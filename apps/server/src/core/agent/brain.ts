@@ -146,7 +146,17 @@ import {
   preguntaElPrecio,
   tienePrecio,
 } from '../policies/revisiones.js';
-import { localToday } from '../store/db.js';
+import { localMinutes, localToday } from '../store/db.js';
+import {
+  TEXTO_ENVIO_A_CONFIRMAR,
+  cantidadDeBoxQueDijo,
+  daPorHechoElEnvio,
+  elLocalYaVioElEnvio,
+  olvidaLosNavidenos,
+  preciosSinTaccMal,
+  repreguntaElDia,
+  sinLosDeSinTacc,
+} from '../policies/errores-del-31.js';
 
 const MAX_TOOL_ROUNDS = 6;
 const MAX_TOKENS = 2048;
@@ -413,6 +423,9 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
   toolContext.excepcionHorario23 = huboExcepcionDelLocal(history);
   // La fecha que la clienta escribió con día y mes: el pedido no sale con otra sin avisar.
   toolContext.fechaQueDijo = fechaQueDijoLaClienta(history, localToday());
+  // Cuántos box dijo que quería (31/12): el pedido no sale por uno sin avisar.
+  toolContext.cantidadQueDijo = cantidadDeBoxQueDijo(history);
+  toolContext.envioConfirmado = elLocalYaVioElEnvio(history, settings.transferAlias);
   const preguntaCualPopurri = popurriSinDefinir(history, localToday())
     ? preguntaPopurri(dailyContext.products)
     : null;
@@ -501,6 +514,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
   let revisionRehecha = false;
   /** Lo mismo para el alias pasado sin un pedido cargado. */
   let aliasRehecho = false;
+  let envioAliasRehecho = false;
   /** Una respuesta vacía o cortada se pide de nuevo una vez, con más margen. */
   let vacioReintentado = false;
   /** Una hora después del cierre de un día con horario especial se rehace una vez. */
@@ -732,6 +746,14 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       for (const s of preciosSueltosMal(turn.bubbles.join('\n'), dailyContext.products)) {
         if (!preciosMal.some((m) => m.producto === s.producto)) preciosMal.push(s);
       }
+      // La versión sin TACC tiene otro precio (31/12). Ver policies/errores-del-31.ts.
+      const deSinTacc = preciosSinTaccMal(turn.bubbles.join('\n'), dailyContext.products);
+      preciosMal.splice(
+        0,
+        preciosMal.length,
+        ...sinLosDeSinTacc(preciosMal, turn.bubbles.join('\n'), dailyContext.products),
+        ...deSinTacc,
+      );
       // Los dos tamaños en el mismo renglón (29/12). Ver policies/precios-por-tamano.ts.
       const deTamano = preciosDeTamanoMal(turn.bubbles.join('\n'), dailyContext.products);
       // Varios sabores con un solo precio (30/12). Ver policies/precios-por-grupo.ts.
@@ -991,7 +1013,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       // Los pan dulces se encargan solo para el 29, 30 o 31 (Agus, 24/12).
       if (panDulceCualquierDia(turn.bubbles.join('\n'), localToday())) {
         log('warn', `PAN DULCE PARA CUALQUIER DÍA, SE CORRIGE A 29/30/31 (${toolContext.conversation.id}).`);
-        turn.bubbles = turn.bubbles.map(corregirDiaPanDulce);
+        turn.bubbles = turn.bubbles.map((b) => corregirDiaPanDulce(b, localToday()));
       }
       // "El 30, el 31 o cualquier otra fecha" (29/12). Ver policies/pan-dulce.ts.
       const sinOtraFecha = sacarCualquierOtraFecha(turn.bubbles.join('\n\u0000\n'), localToday());
@@ -1638,6 +1660,29 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
             'CERRADOS. No digas que ese día está cerrado, y si lo pidió para ese día, seguí con eso',
         );
       }
+      // Los errores del 31/12. Ver policies/errores-del-31.ts.
+      const diaDeNuevo = repreguntaElDia(textoFinal, history);
+      if (diaDeNuevo) {
+        problemas.push(
+          `le preguntás el día ("${diaDeNuevo.slice(0, 90)}") y ella ya dijo que es PARA HOY. No se lo ` +
+            'vuelvas a preguntar: seguí con lo que falte (los datos, o el total y el alias)',
+        );
+      }
+      const olvidados = olvidaLosNavidenos(textoFinal, history, dailyContext.products, hoy, localMinutes());
+      if (olvidados) {
+        problemas.push(
+          'preguntó por el box sin decir cuál, en plenas fiestas, y le ofreciste solo los de desayuno. ' +
+            `Ofrecele PRIMERO los navideños: ${olvidados.map((p) => `${p.name} $${p.price.toLocaleString('es-AR')}`).join(', ')} ` +
+            '(se retiran hoy de 11 a 16 hs), y después, en una línea, que también hay box de desayuno',
+        );
+      }
+      const envioHecho = elLocalYaVioElEnvio(history, settings.transferAlias) ? null : daPorHechoElEnvio(textoFinal);
+      if (envioHecho) {
+        problemas.push(
+          `le aseguraste el envío ("${envioHecho.slice(0, 90)}") y eso lo confirma el local. Decile que ` +
+            'chequeás si hay cadete para ese día y cuánto sale hasta su dirección, y seguí con lo que falte',
+        );
+      }
       const cambiaElBox = !pideCambio(history) && ofreceCambioEnBox(textoFinal) !== null;
       if (cambiaElBox) {
         problemas.push(
@@ -1810,6 +1855,36 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
               'no pases el alias. Para el cliente es tu primer mensaje: no menciones esto.',
         });
         continue;
+      }
+      /*
+        CON NUESTRO CADETE, EL ALIAS VA CUANDO EL LOCAL CONFIRMÓ EL ENVÍO (31/12).
+        Era así solo para hoy; Lucia encargó para el 2 y le pasó el alias en el
+        mismo mensaje en que le prometía el envío a Yerba Buena.
+      */
+      const conCadete = [toolContext.effects.createdOrder, ...dailyContext.openOrders].some(
+        (o) => o?.deliveryMode === 'cadete-miska' && o.paid < o.total,
+      );
+      if (
+        alias &&
+        conCadete &&
+        turn.bubbles.join('\n').toLowerCase().includes(alias) &&
+        !elLocalYaVioElEnvio(history, alias)
+      ) {
+        log('warn', `ALIAS CON EL ENVÍO SIN CONFIRMAR (${toolContext.conversation.id})${envioAliasRehecho ? ' OTRA VEZ, SE CAMBIA' : ', SE REHACE'}.`);
+        if (!envioAliasRehecho && round < MAX_TOOL_ROUNDS - 1) {
+          envioAliasRehecho = true;
+          messages.push({ role: 'assistant', content: text });
+          messages.push({
+            role: 'user',
+            content:
+              '[nota del sistema] Ese mensaje NO se mandó: el pedido va con nuestro cadete y el local ' +
+              'todavía no confirmó que haya cadete ni cuánto sale. Escribilo de nuevo SIN el alias ni ' +
+              'pedirle la transferencia: decile que chequeás el cadete y el costo del envío, y que apenas ' +
+              'te confirman le pasás el total. Para el cliente es tu primer mensaje: no menciones esta nota.',
+          });
+          continue;
+        }
+        turn.bubbles = [TEXTO_ENVIO_A_CONFIRMAR];
       }
       if (alias && sinPedido && aliasRehecho && turn.bubbles.join('\n').toLowerCase().includes(alias)) {
         log('warn', `ALIAS SIN PEDIDO OTRA VEZ (${toolContext.conversation.id}): sale igual.`);

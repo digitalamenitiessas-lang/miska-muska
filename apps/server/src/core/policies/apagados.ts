@@ -137,6 +137,22 @@ export function ofreceApagados(
       if (!hallados.some((h) => h.producto.id === p.id)) hallados.push({ producto: p, parte });
     }
   }
+  /*
+    UNA LISTA SIN PRECIOS (31/12): "tenemos productos sin TACC: Cookie red velvet
+    sin TACC / Alfajor de maicena sin TACC / Brownie con nueces sin TACC", con
+    solo la primera prendida. El renglón pelado no dice "tenemos" y pasaba. Solo
+    con los sin TACC, que tienen el nombre entero e inconfundible.
+  */
+  const todo = plano(texto);
+  if (/\bsin tacc\b/.test(todo) && /\b(?:tenemos|hay|contamos|opciones|quedan?)\b/.test(todo)) {
+    for (const linea of texto.split('\n').map(plano)) {
+      if (NIEGA.test(linea) || linea.includes('?')) continue;
+      for (const p of apagados) {
+        if (!/\btacc\b/.test(plano(p.name)) || hallados.some((h) => h.producto.id === p.id)) continue;
+        if (new RegExp(`^[^a-z0-9]*${plano(p.name)}\\b`).test(linea)) hallados.push({ producto: p, parte: linea });
+      }
+    }
+  }
   return hallados;
 }
 

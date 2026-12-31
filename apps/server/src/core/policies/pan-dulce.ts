@@ -29,12 +29,23 @@ export function panDulceCualquierDia(texto: string, hoy: string): boolean {
   return /\bpan(?:es)? dulces?\b/.test(t) && CUALQUIER_DIA.test(t) && !DICE_CUANDO.test(t.replace(/\$\s?[\d.]+/g, ''));
 }
 
-/** Último recurso: "para el día que quieras" pasa a ser la fecha posible. */
-export function corregirDiaPanDulce(texto: string): string {
-  return texto.replace(
-    /\b(?:para |en )?(?:cualquier (?:otro )?d[ií]a|otro d[ií]a|otra fecha|el d[ií]a que (?:lo |los )?(?:necesites|quieras|prefieras|te quede bien)|la fecha que (?:lo |los )?(?:necesites|quieras|prefieras))(?: que (?:lo |los )?(?:necesites|quieras|prefieras))?/i,
-    'para el 29, 30 o 31 de diciembre',
-  );
+/**
+ * Último recurso: "para el día que quieras" pasa a ser la fecha posible.
+ *
+ * Solo las que quedan: el 31/12 salió "para hoy o para el 29, 30 o 31", con dos
+ * días que ya habían pasado, porque la lista estaba fija.
+ */
+export function corregirDiaPanDulce(texto: string, hoy: string): string {
+  const quedan = DIAS_PAN_DULCE.filter((d) => d > hoy).map((d) => Number(d.slice(8)));
+  const dias = quedan.length > 1 ? `${quedan.slice(0, -1).join(', ')} o ${quedan.at(-1)}` : String(quedan[0] ?? '');
+  const OTRO =
+    '(?:para |en )?(?:cualquier (?:otro )?d[ií]a|otro d[ií]a|otra fecha|el d[ií]a que (?:lo |los )?(?:necesites|quieras|prefieras|te quede bien)|la fecha que (?:lo |los )?(?:necesites|quieras|prefieras))(?: que (?:lo |los )?(?:necesites|quieras|prefieras))?';
+  if (!quedan.length) {
+    return texto
+      .replace(new RegExp(`\\b((?:para )?hoy(?: mismo)?),? (?:o|y)(?: tambi[eé]n)? ${OTRO}`, 'i'), '$1')
+      .replace(new RegExp(`\\b${OTRO}`, 'i'), 'para hoy');
+  }
+  return texto.replace(new RegExp(`\\b${OTRO}`, 'i'), `para el ${dias} de diciembre`);
 }
 
 /*
