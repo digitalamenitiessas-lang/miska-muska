@@ -696,7 +696,10 @@ export class Pipeline {
               `${pedidoSinCobrar.deliveryTime ? ` (${pedidoSinCobrar.deliveryTime})` : ''}.`
             : '')
         : pedidoSinCobrar
-        ? `[comprobante] Mirá la transferencia y confirmá el pago del pedido ` +
+        ? // Una imagen puede ser una captura de Instagram (31/12): el bot no la ve, así que no lo asegura.
+          (contenido.kind === 'image'
+            ? '[comprobante] Mandó una imagen: si es el comprobante, confirmá el pago del pedido '
+            : '[comprobante] Mirá la transferencia y confirmá el pago del pedido ') +
           `#${pedidoSinCobrar.number}. Está en ${pedidoSinCobrar.paid} de ${pedidoSinCobrar.total}, ` +
           'y hasta que no lo confirmes ella queda esperando.' +
           comoSale(pedidoSinCobrar)
@@ -705,8 +708,11 @@ export class Pipeline {
             `${inscripcion.fullName}, que está pendiente de pago.`
           : viejo
             ? motivoPedidoViejo(viejo)
-            : '[comprobante] Cargá este pedido con el botón de la ficha: mandó la transferencia ' +
-              'y no hay ningún pedido cargado en esta charla. Si no, queda cobrado y sin ' +
+            : (contenido.kind === 'image'
+                ? '[comprobante] Mandó una imagen después del alias: si es la transferencia, cargá este ' +
+                  'pedido con el botón de la ficha, porque '
+                : '[comprobante] Cargá este pedido con el botón de la ficha: mandó la transferencia y ') +
+              'no hay ningún pedido cargado en esta charla. Si no, queda cobrado y sin ' +
               'registrar en ningún lado.';
 
       /*

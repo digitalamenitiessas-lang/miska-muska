@@ -107,6 +107,8 @@ export interface ToolContext {
    */
   fechaQueDijo?: { fecha: string; cita: string } | null;
   fechaAvisada?: boolean;
+  /** El día que ella ya dijo ("es para hoy"): completa el pedido si el modelo no lo puso. */
+  diaQueDijo?: string | null;
   /** Cuántos box dijo la clienta que quería. Ver policies/errores-del-31.ts. */
   cantidadQueDijo?: { cantidad: number; cita: string } | null;
   cantidadAvisada?: boolean;
@@ -617,6 +619,25 @@ const orderView = (o: Order) => ({
   observaciones: o.notes,
 });
 
+/**
+ * Los productos del pedido. A veces el modelo manda la lista como texto, y alguna
+ * vez con una comilla de menos (`descripcion": "Mini torta"`): sin esto el pedido
+ * "no tenía ningún producto" y el alias salía sin nada cargado.
+ */
+export function listaDeItems(v: unknown): unknown[] {
+  if (Array.isArray(v)) return v;
+  if (typeof v !== 'string') return [];
+  for (const texto of [v, v.replace(/([{,]\s*)([a-z_]+)"\s*:/g, '$1"$2":')]) {
+    try {
+      const lista: unknown = JSON.parse(texto);
+      return Array.isArray(lista) ? lista : lista && typeof lista === 'object' ? [lista] : [];
+    } catch {
+      // Se prueba con la comilla puesta.
+    }
+  }
+  return [];
+}
+
 /** La consulta que está esperando respuesta, o null si ya se contestó o no hay. */
 const pendienteDe = (c: Conversation): PendingReview | null =>
   c.pendingReview && !c.pendingReview.resueltoEn ? c.pendingReview : null;
@@ -870,9 +891,7 @@ export async function executeTool(
         let nocheDeNavidad = false;
         if (fueraDeFranja && ventaNocturnaNavidadActiva()) {
           const delCatalogo = await repos.products.list();
-          const crudos = (Array.isArray(input.items) ? input.items : []) as Array<
-            Record<string, unknown>
-          >;
+          const crudos = listaDeItems(input.items) as Array<Record<string, unknown>>;
           const pedidos = crudos.map((it) => {
             const id = typeof it.producto_id === 'string' ? it.producto_id : null;
             const nombre = normalizarNombre(String(it.descripcion ?? ''));
@@ -961,7 +980,7 @@ export async function executeTool(
           };
         }
 
-        const rawItems = Array.isArray(input.items) ? input.items : [];
+        const rawItems = listaDeItems(input.items);
         const catalogo = await repos.products.list();
         const productsById = new Map(catalogo.map((p) => [p.id, p]));
 
@@ -1188,7 +1207,7 @@ export async function executeTool(
           // Lo que el modelo omite se hereda del pedido abierto; lo declarado
           // manda. Los valores declarados se guardan aparte porque son los únicos
           // que sirven para decidir si esto es el mismo pedido o es otro.
-          deliveryDate: fechaDeclarada ?? abierto?.deliveryDate ?? null,
+          deliveryDate: fechaDeclarada ?? abierto?.deliveryDate ?? ctx.diaQueDijo ?? null,
           deliveryTime: horaDeclarada ?? abierto?.deliveryTime ?? null,
           customerName: nombreDelPedido,
           customerDni: typeof input.dni === 'string' ? input.dni : null,

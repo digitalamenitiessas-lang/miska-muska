@@ -157,6 +157,18 @@ import {
   repreguntaElDia,
   sinLosDeSinTacc,
 } from '../policies/errores-del-31.js';
+import {
+  FALTA_EL_COMPROBANTE,
+  corregirMananaCerrado,
+  consultaLaTarta,
+  dijoQueEsParaHoy,
+  niegaLaTarta,
+  ofreceMananaCerrado,
+  ofreceTarjetaParaLoNavideno,
+  pideDireccionParaSuUber,
+  recibidoSinComprobante,
+  tartaQueNoEstaCargada,
+} from '../policies/errores-del-31-tarde.js';
 
 const MAX_TOOL_ROUNDS = 6;
 const MAX_TOKENS = 2048;
@@ -423,6 +435,10 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
   toolContext.excepcionHorario23 = huboExcepcionDelLocal(history);
   // La fecha que la clienta escribió con día y mes: el pedido no sale con otra sin avisar.
   toolContext.fechaQueDijo = fechaQueDijoLaClienta(history, localToday());
+  // "Es para hoy" y el modelo cargaba sin fecha: rebotaba y se lo volvía a preguntar (31/12).
+  toolContext.diaQueDijo = dijoQueEsParaHoy(history)
+    ? localToday()
+    : (toolContext.fechaQueDijo?.fecha ?? null);
   // Cuántos box dijo que quería (31/12): el pedido no sale por uno sin avisar.
   toolContext.cantidadQueDijo = cantidadDeBoxQueDijo(history);
   toolContext.envioConfirmado = elLocalYaVioElEnvio(history, settings.transferAlias);
@@ -611,7 +627,8 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       round < MAX_TOOL_ROUNDS - 1 &&
       ultimoDelChat?.direction === 'in' &&
       ultimoDelChat.contentKind === 'text' &&
-      pareceUnaPregunta(ultimoDelChat.text)
+      // "Precio de la tarta de durazno por fi": avisaba al local y a ella no le decía nada.
+      (pareceUnaPregunta(ultimoDelChat.text) || tartaQueNoEstaCargada(history, dailyContext.products)?.recien)
     ) {
       calladoRechazado = true;
       log(
@@ -1590,6 +1607,8 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       const problemas: string[] = [];
       if (
         preguntaElPrecio(ultimoDelCliente) &&
+        // El precio de esa tarta lo dice el local: ver más abajo.
+        !tartaQueNoEstaCargada(history, dailyContext.products)?.recien &&
         !tienePrecio(textoFinal) &&
         !toolContext.effects.photos?.length
       ) {
@@ -1668,6 +1687,56 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
             'vuelvas a preguntar: seguí con lo que falte (los datos, o el total y el alias)',
         );
       }
+      // Los de la tarde. Ver policies/errores-del-31-tarde.ts.
+      const mananaCerrado = ofreceMananaCerrado(textoFinal, hoy);
+      if (mananaCerrado) {
+        problemas.push(
+          `ofrecés algo para mañana ("${mananaCerrado.slice(0, 90)}") y mañana el local está CERRADO. ` +
+            `Ofrecé el ${diaCorto(proximoDiaAbierto(hoy))} en su lugar`,
+        );
+      }
+      const pideDireccion = pideDireccionParaSuUber(textoFinal, history);
+      if (pideDireccion) {
+        problemas.push(
+          `le pedís su dirección ("${pideDireccion.slice(0, 90)}") y el Uber lo pide ELLA desde su app: esa ` +
+            'dirección no la necesitamos. No la pidas; seguí con lo que falte del pedido',
+        );
+      }
+      const conTarjeta = ofreceTarjetaParaLoNavideno(textoFinal, history);
+      if (conTarjeta) {
+        problemas.push(
+          'le dijiste que puede pagar con tarjeta, y todo lo navideño (box, pan dulces, budines rellenos) se ' +
+            'paga SOLO por transferencia, el 100%. Decíselo así; si insiste con tarjeta, que lo vea el local',
+        );
+      }
+      const sinComprobante = recibidoSinComprobante(textoFinal, history, settings.transferAlias);
+      if (sinComprobante) {
+        problemas.push(
+          'dijiste "Recibido" y que ya lo armamos, y todavía NO mandó ningún comprobante: recién le pasaste el ' +
+            'alias. Decile que apenas transfiera te mande la captura',
+        );
+      }
+      const tarta = tartaQueNoEstaCargada(history, dailyContext.products);
+      const laNiega = tarta !== null && niegaLaTarta(textoFinal);
+      if (tarta && (tarta.recien || laNiega)) {
+        if (!toolContext.effects.escalate) {
+          toolContext.effects.escalate = {
+            reason: 'tarta_sin_cargar',
+            summary:
+              `Pregunta por la tarta de ${tarta.nombre}, que no está cargada en el catálogo: ` +
+              `"${ultimoDelCliente.slice(0, 140)}". Contestale vos si hay y cuánto sale.`,
+            soloAvisar: true,
+          };
+        }
+        if (laNiega || !consultaLaTarta(textoFinal)) {
+          problemas.push(
+            `pregunta por la TARTA de ${tarta.nombre}: el local a veces la hace y vos no tenés ni el precio ni si hay. ` +
+              'No digas que no la tenemos ni que solo hacemos la de frutilla, y no inventes el precio. Decile ' +
+              'que lo consultás con el local y en un ratito le confirman' +
+              (tarta.nombre === 'Franui' ? '. Podés sumar, en una línea, que también está la Torta Franui' : ''),
+          );
+        }
+      }
       const olvidados = olvidaLosNavidenos(textoFinal, history, dailyContext.products, hoy, localMinutes());
       if (olvidados) {
         problemas.push(
@@ -1736,6 +1805,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
       */
       if (
         hablaDeBox23 &&
+        hoy <= '2026-12-31' &&
         /\b(a )?qu[eé] hora\b|\bcu[aá]l hora\b|\bhora te (queda|viene|sirve)|\bhorario te (queda|viene|sirve)|\bqu[eé] horario\b/i.test(
           textoFinal,
         )
@@ -1807,6 +1877,8 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
         turn.bubbles = turn.bubbles
           .map((b) => corregirCierraDeMas(corregirDiaDeLaSemana(b, hoy), hoy))
           .map((b) => (cambiaElBox ? corregirCambioEnBox(b) : b))
+          .map((b) => corregirMananaCerrado(b, hoy))
+          .map((b) => (recibidoSinComprobante(b, history, settings.transferAlias) ? FALTA_EL_COMPROBANTE : b))
           .filter(Boolean);
       }
       /*

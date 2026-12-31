@@ -13,6 +13,7 @@
      solo los de desayuno.
 */
 import type { Product } from '../types/domain.js';
+import { dijoQueEsParaHoy } from './errores-del-31-tarde.js';
 import type { PrecioMal } from './precios.js';
 
 const plano = (s: string): string =>
@@ -105,26 +106,14 @@ export function cantidadDeBoxQueDijo(charla: Mensaje[]): { cantidad: number; cit
 /* ─────────────── 3. el día ─────────────── */
 
 const PREGUNTA_EL_DIA =
-  /\bpara (?:que dia|cuando|que fecha)\b|\bcuando (?:lo|la|los|las) (?:necesitas|queres|retiras)\b|\bpara hoy\b[^.?!]{0,25}\bo\b[^.?!]{0,25}\b(?:otro dia|otra fecha|manana)\b/;
-const DIJO_HOY = /\b(?:para|es|seria|seria para|todo) (?:hoy|ahora)\b|\bhoy mismo\b|^(?:para )?hoy\b[.! ]*$/;
+  /\bpara (?:que dia|cuando(?! (?:lleg|pas|veng))|que fecha)\b|\bcuando (?:lo|la|los|las) (?:necesitas|queres|retiras)\b|\bhoy\b[^.?!]{0,30}\bo\b[^.?!]{0,25}\b(?:otro dia|otra fecha|manana)\b/;
 
 /** Le pregunta para qué día, y ella ya dijo que es para hoy (en los últimos mensajes de hoy). */
 export function repreguntaElDia(texto: string, charla: Mensaje[], ahora: Date = new Date()): string | null {
   const pregunta = texto
     .split(/\n+|(?<=[.!?])\s+/)
     .find((o) => o.includes('?') && PREGUNTA_EL_DIA.test(plano(o)) && !/\b(?:disponibles?|encargar)\b/.test(plano(o)));
-  if (!pregunta) return null;
-  const desde = ahora.getTime() - 3 * 3_600_000;
-  const suyos = charla
-    .slice(-16)
-    .filter((m) => m.direction === 'in' && m.text && (!m.createdAt || Date.parse(m.createdAt) >= desde));
-  for (const m of suyos.reverse()) {
-    const t = plano(m.text ?? '');
-    // Una pregunta ("tenés para hoy?") o si nombró otro día: no lo dejó dicho.
-    if (/\b(?:manana|mnn|mñn|otro dia|lunes|martes|miercoles|viernes|sabado|domingo|enero)\b/.test(t)) return null;
-    if (DIJO_HOY.test(t) && !/\bpara hoy ?\?|\b(?:tenes|tienen|tendri\w*|hay|queda\w*)\b/.test(t)) return pregunta.trim();
-  }
-  return null;
+  return pregunta && dijoQueEsParaHoy(charla, ahora) ? pregunta.trim() : null;
 }
 
 /* ─────────────── 4. el envío con nuestro cadete ─────────────── */
