@@ -72,6 +72,14 @@ export function dijoQueEsParaHoy(charla: Mensaje[], ahora: Date = new Date()): s
   return null;
 }
 
+/** ¿Lo que pide es para hoy? Alcanza con que pregunte: "qué tortas tienen en este momento?". */
+export function preguntaPorHoy(charla: Mensaje[], ahora: Date = new Date()): boolean {
+  if (dijoQueEsParaHoy(charla, ahora)) return true;
+  const contestado = charla.map((m) => m.direction).lastIndexOf('out');
+  const nuevos = charla.slice(contestado + 1).filter((m) => m.direction === 'in' && m.text).map((m) => plano(m.text!));
+  return nuevos.some((t) => /\b(?:hoy|ahora|en este momento)\b/.test(t)) && !nuevos.some((t) => OTRO_DIA.test(t));
+}
+
 /* ─────────────── 2. la dirección, cuando el Uber es de ella ─────────────── */
 
 const PIDE_DIRECCION =

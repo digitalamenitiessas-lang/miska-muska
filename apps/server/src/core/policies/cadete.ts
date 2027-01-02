@@ -119,6 +119,40 @@ export function ofreceCadeteDeMas(texto: string, contexto = ''): string | null {
   return m ? m[0] : null;
 }
 
+/*
+  Cotizar el envío es ofrecerlo, aunque no nombre al cadete: "en un ratito te
+  confirman cuánto sale el envío a Perú 2080" (ensayo del 2/1, una mini torta).
+  Si el mensaje ya habla del Uber, el costo del que se habla puede ser el del viaje.
+*/
+const COTIZA_EL_ENVIO =
+  /\b(?:confirm|averigu|consult|cotiz|chequ|pas[ao]|digo|dice)\w*\b[^.!?]{0,60}\b(?:cuanto|costo|precio|monto|valor)\b[^.!?]{0,30}\benvio\b|\benvio\b[^.!?]{0,40}\b(?:costo|depende de la zona|se cobra aparte)\b/;
+
+/**
+ * La oración que ofrece nuestro cadete para algo que no es un desayuno ni un box,
+ * para pedir que se reescriba (2/1: "si preferís que te lo llevemos nosotros con
+ * cadete", por una mini torta). Más angosta que la de arriba: mira toda la charla
+ * por si era un desayuno, y deja pasar cualquier oración que diga que no.
+ */
+export function cadeteParaOtraCosa(
+  texto: string,
+  charla: Array<{ direction?: string; text?: string | null }>,
+): string | null {
+  const todo = plano([texto, ...charla.slice(-30).map((m) => m.text ?? '')].join(' '));
+  // Una lista nuestra que ofrece desayunos no alcanza: tiene que haberlo nombrado ella, o el mensaje.
+  const deElla = plano([texto, ...charla.slice(-30).filter((m) => m.direction === 'in').map((m) => m.text ?? '')].join(' '));
+  if (!todo || ES_DESAYUNO_O_BOX.test(deElla)) return null;
+  return (
+    texto
+      .split(/\n+|(?<=[.!?])\s+/)
+      .find((o) => {
+        const t = plano(o);
+        if (/\b(?:no|ni|sin|tampoco)\b/.test(t)) return false;
+        return ofreceCadeteDeMas(o) !== null || (!/\buber\b/.test(plano(texto)) && COTIZA_EL_ENVIO.test(t));
+      })
+      ?.trim() ?? null
+  );
+}
+
 /** Los últimos mensajes de una charla, para pasar como contexto. */
 export function contextoDeCadete(historial: Array<{ text?: string | null }>): string {
   return historial

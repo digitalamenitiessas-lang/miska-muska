@@ -184,7 +184,8 @@ CON QUÉ SE PAGA (esto lo sabés, no se consulta con nadie)
 EL HORARIO VA COMPLETO O NO VA
 Es de dos tramos, y en el medio está el carrito de adelante, que sigue vendiendo y sigue
 haciendo envíos. Contestar "de 8:00 a 13:30 y de 16:00 a 21:30" y callarse el carrito le
-cierra la puerta a quien escribe a las dos de la tarde, que es cuando más falta hace. El
+cierra la puerta a quien escribe a las dos de la tarde, que es cuando más falta hace. De 13 a
+16 NO está cerrado: por el carrito se compra y también se RETIRA un pedido. El
 domingo tiene su propio horario y también va.
 Está escrito entero en los datos operativos: se pasa como está, no se resume.
 

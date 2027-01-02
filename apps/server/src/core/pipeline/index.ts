@@ -163,6 +163,8 @@ const MAX_ADJUNTOS_POR_CHARLA_DIA = 20 * 1024 * 1024;
   dura, así que el peor caso de RAM es este número por el tope de arriba.
 */
 const MAX_DESCARGAS_A_LA_VEZ = 3;
+/** Cuánto espera su turno un adjunto cuando llegan varios juntos. */
+const ESPERA_DE_DESCARGA_MS = 2 * 60_000;
 
 /**
  * Cuánto se queda callada una alerta que una persona apagó a mano.
@@ -878,21 +880,28 @@ export class Pipeline {
       archivos hasta llenar la base. Un comprobante honesto pesa menos de un mega,
       así que el techo solo lo toca quien está haciendo otra cosa.
     */
-    const yaGuardado = await this.#repos.media.bytesRecientesDe(conversation.id).catch(() => 0);
-    if (yaGuardado >= MAX_ADJUNTOS_POR_CHARLA_DIA) {
-      return fracaso('esta charla ya mandó demasiados archivos hoy');
-    }
-
     /*
       Y un techo de descargas simultáneas. Cada una tiene el archivo entero en
       memoria: sin esto, veinte mensajes con foto a la vez son veinte buffers.
+
+      La que no entra ESPERA SU TURNO. Antes se descartaba, y de ocho fotos que una
+      clienta mandó juntas el 2/1 se perdieron dos (38 adjuntos desde septiembre).
+      Esperar no ocupa memoria: el archivo se pide recién cuando le toca.
     */
-    if (this.#bajando >= MAX_DESCARGAS_A_LA_VEZ) {
-      return fracaso('había demasiadas descargas juntas');
+    const limite = Date.now() + ESPERA_DE_DESCARGA_MS;
+    while (this.#bajando >= MAX_DESCARGAS_A_LA_VEZ) {
+      if (Date.now() >= limite) return fracaso('había demasiadas descargas juntas');
+      await new Promise((listo) => setTimeout(listo, 250));
     }
     this.#bajando += 1;
 
     try {
+      // Se mira con el turno en la mano, así cuenta lo que se guardó mientras esperaba.
+      const yaGuardado = await this.#repos.media.bytesRecientesDe(conversation.id).catch(() => 0);
+      if (yaGuardado >= MAX_ADJUNTOS_POR_CHARLA_DIA) {
+        return await fracaso('esta charla ya mandó demasiados archivos hoy');
+      }
+
       /*
         Un intento más si el primero se cae.
 

@@ -157,6 +157,9 @@ import {
   repreguntaElDia,
   sinLosDeSinTacc,
 } from '../policies/errores-del-31.js';
+import { cadeteParaOtraCosa } from '../policies/cadete.js';
+import { cierraElMediodia, corregirMediodia } from '../policies/carrito.js';
+import { elLocalHabloDelEnvio } from '../policies/envios.js';
 import {
   FALTA_EL_COMPROBANTE,
   corregirMananaCerrado,
@@ -166,6 +169,7 @@ import {
   ofreceMananaCerrado,
   ofreceTarjetaParaLoNavideno,
   pideDireccionParaSuUber,
+  preguntaPorHoy,
   recibidoSinComprobante,
   tartaQueNoEstaCargada,
 } from '../policies/errores-del-31-tarde.js';
@@ -807,7 +811,8 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
         esos renglones y se dice que hoy no hay.
       */
       // Las tortas enteras son por encargo: "hoy tenemos" con todas apagadas no sale.
-      const tortasHoy = ofreceTortasDeHoy(turn.bubbles.join('\n'), dailyContext.products);
+      const laPideParaHoy = preguntaPorHoy(history);
+      const tortasHoy = ofreceTortasDeHoy(turn.bubbles.join('\n'), dailyContext.products, laPideParaHoy);
       if (tortasHoy && !tortasHoyRehecho && round < MAX_TOOL_ROUNDS - 1) {
         tortasHoyRehecho = true;
         log('warn', `OFRECE TORTAS PARA HOY Y NO HAY, SE REHACE (${toolContext.conversation.id}).`);
@@ -816,14 +821,14 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
           role: 'user',
           content:
             `[nota del sistema] Ese mensaje NO se mandó por esta parte: "${tortasHoy.slice(0, 160)}". ` +
-            `${estadoDeTortas(dailyContext.products)} Escribilo de nuevo con eso: ofrecé las tortas por encargo, ` +
-            'no para hoy. Para el cliente es tu primer mensaje: no pidas disculpas ni menciones esta nota.',
+            `${estadoDeTortas(dailyContext.products)} Escribilo de nuevo con eso, fijándote también en el ` +
+            'tamaño: para hoy ofrecé solo esas, y las demás por encargo, para otro día. Para el cliente es tu primer mensaje: no pidas disculpas ni menciones esta nota.',
         });
         continue;
       }
       if (tortasHoy) {
         log('warn', `OFRECE TORTAS PARA HOY OTRA VEZ, SE CORRIGE (${toolContext.conversation.id}).`);
-        turn.bubbles = turn.bubbles.map((b) => corregirTortasDeHoy(b, dailyContext.products));
+        turn.bubbles = turn.bubbles.map((b) => corregirTortasDeHoy(b, dailyContext.products, laPideParaHoy));
       }
       const apagados = ofreceApagados(turn.bubbles.join('\n'), dailyContext.products);
       if (apagados.length && !apagadoRehecho && round < MAX_TOOL_ROUNDS - 1) {
@@ -1687,6 +1692,23 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
             'vuelvas a preguntar: seguí con lo que falte (los datos, o el total y el alias)',
         );
       }
+      // De 13 a 16 atiende el carrito (2/1). Ver policies/carrito.ts.
+      const mediodia = cierraElMediodia(textoFinal, hoy);
+      if (mediodia) {
+        problemas.push(
+          `diste por cerrado el mediodía ("${mediodia.slice(0, 90)}"): de lunes a sábado, de 13 a 16, se ` +
+            'atiende por el CARRITO DE ADELANTE, y ahí se compra y se retira. Decíselo: puede pasar en ese horario',
+        );
+      }
+      const cadeteDeMas = elLocalHabloDelEnvio(history) ? null : cadeteParaOtraCosa(textoFinal, history);
+      if (cadeteDeMas) {
+        problemas.push(
+          `ofreciste nuestro cadete ("${cadeteDeMas.slice(0, 90)}") y es SOLO para desayunos y box de regalo. Para ` +
+            'esto las opciones son retirarlo en el local o que mande un Uber (lo pide y lo paga en la app). No ' +
+            'nombres nuestro cadete ni prometas averiguar el costo de un envío. Si todavía no dijo qué quiere, ' +
+            'aclarale eso: desayunos y box de regalo los llevamos nosotros, lo demás se retira o va con su Uber',
+        );
+      }
       // Los de la tarde. Ver policies/errores-del-31-tarde.ts.
       const mananaCerrado = ofreceMananaCerrado(textoFinal, hoy);
       if (mananaCerrado) {
@@ -1878,6 +1900,7 @@ export async function runTurn(input: RunTurnInput): Promise<BrainTurn> {
           .map((b) => corregirCierraDeMas(corregirDiaDeLaSemana(b, hoy), hoy))
           .map((b) => (cambiaElBox ? corregirCambioEnBox(b) : b))
           .map((b) => corregirMananaCerrado(b, hoy))
+          .map((b) => corregirMediodia(b, hoy))
           .map((b) => (recibidoSinComprobante(b, history, settings.transferAlias) ? FALTA_EL_COMPROBANTE : b))
           .filter(Boolean);
       }
